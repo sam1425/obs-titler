@@ -63,7 +63,7 @@ ApplicationWindow {
     })
 
     title: tr("title")
-    color: "#1b1b1b"
+    color: "#09090b"
 
     property string activeTab: "sermonette" // "hymns", "announcements", "sermonette", "sermon"
     property bool showSettings: false
@@ -118,16 +118,16 @@ ApplicationWindow {
             font.pixelSize: 13
             font.weight: Font.Medium
             font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-            color: "#a89984"
+            color: "#a1a1aa"
         }
 
         Rectangle {
             Layout.fillWidth: true
             height: 38
             radius: 8
-            color: "#32302f"
+            color: "#18181b"
             border.width: 1
-            border.color: inp.activeFocus ? "#89b482" : "#45403d"
+            border.color: inp.activeFocus ? "#52525b" : "#27272a"
 
             Behavior on border.color { ColorAnimation { duration: 100 } }
 
@@ -139,14 +139,14 @@ ApplicationWindow {
                 verticalAlignment: TextInput.AlignVCenter
                 font.pixelSize: 14
                 font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-                color: "#d4be98"
+                color: "#fafafa"
                 selectByMouse: true
                 activeFocusOnTab: true
                 onAccepted: comp.accepted()
 
                 Text {
                     id: ph
-                    color: "#7c6f64"
+                    color: "#52525b"
                     font.pixelSize: 14
                     visible: !inp.text && !inp.activeFocus
                     anchors.fill: parent
@@ -227,9 +227,9 @@ ApplicationWindow {
             Layout.fillWidth: true
             height: 38
             radius: 8
-            color: "#32302f"
+            color: "#18181b"
             border.width: 1
-            border.color: hin.activeFocus ? "#89b482" : "#45403d"
+            border.color: hin.activeFocus ? "#5b7db1" : "#27272a"
 
             Behavior on border.color { ColorAnimation { duration: 100 } }
 
@@ -247,7 +247,7 @@ ApplicationWindow {
                 elide: Text.ElideRight
                 font.pixelSize: 13
                 font.weight: Font.Medium
-                color: "#a89984"
+                color: "#a1a1aa"
             }
 
             TextInput {
@@ -258,7 +258,9 @@ ApplicationWindow {
                 verticalAlignment: TextInput.AlignVCenter
                 font.pixelSize: 14
                 font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-                color: "#d4be98"
+                color: "#fafafa"
+                selectionColor: "#2f4a73"
+                selectedTextColor: "#fafafa"
                 selectByMouse: true
                 activeFocusOnTab: true
                 clip: true
@@ -297,7 +299,7 @@ ApplicationWindow {
                 width: parent.width - 134
                 anchors.verticalCenter: parent.verticalCenter
                 text: hcomp.hymnName
-                color: "#a89984"
+                color: "#a1a1aa"
                 font.pixelSize: 13
                 elide: Text.ElideRight
             }
@@ -312,8 +314,8 @@ ApplicationWindow {
 
                 background: Rectangle {
                     radius: 8
-                    color: "#32302f"
-                    border.color: "#45403d"
+                    color: "#18181b"
+                    border.color: "#27272a"
                 }
 
                 contentItem: ListView {
@@ -328,13 +330,13 @@ ApplicationWindow {
                         width: ListView.view.width
                         height: 30
                         radius: 6
-                        color: ListView.isCurrentItem ? "#45403d" : "transparent"
+                        color: ListView.isCurrentItem ? "#1e293b" : "transparent"
 
                         Text {
                             x: 10
                             anchors.verticalCenter: parent.verticalCenter
                             text: modelData.number
-                            color: "#d8a657"
+                            color: "#8fb0e0"
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
                         }
@@ -343,7 +345,7 @@ ApplicationWindow {
                             width: parent.width - 54
                             anchors.verticalCenter: parent.verticalCenter
                             text: modelData.title
-                            color: "#d4be98"
+                            color: "#fafafa"
                             font.pixelSize: 12
                             elide: Text.ElideRight
                         }
@@ -394,14 +396,14 @@ ApplicationWindow {
                         font.pixelSize: 20
                         font.weight: Font.DemiBold
                         font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-                        color: "#d4be98"
+                        color: "#fafafa"
                     }
 
                     Label {
                         text: tr("subtitle")
                         font.pixelSize: 12
                         font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-                        color: "#928374"
+                        color: "#71717a"
                     }
                 }
 
@@ -412,8 +414,8 @@ ApplicationWindow {
                     width: 36
                     height: 36
                     radius: 8
-                    color: settingsMouse.containsPress ? "#45403d" : (settingsMouse.containsMouse ? "#3a3735" : "#232323")
-                    border.color: "#45403d"
+                    color: settingsMouse.containsPress ? "#27272a" : (settingsMouse.containsMouse ? "#1f1f23" : "#141417")
+                    border.color: "#27272a"
                     border.width: 1
 
                     Behavior on color { ColorAnimation { duration: 80 } }
@@ -426,7 +428,7 @@ ApplicationWindow {
                         onPaint: {
                             var ctx = getContext("2d");
                             ctx.reset();
-                            ctx.strokeStyle = "#a89984";
+                            ctx.strokeStyle = "#a1a1aa";
                             ctx.lineWidth = 1.5;
                             ctx.beginPath();
                             ctx.arc(8, 8, 4, 0, 2 * Math.PI);
@@ -461,8 +463,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 height: 36
                 radius: 8
-                color: "#232323"
-                border.color: "#3a3735"
+                color: "#141417"
+                border.color: "#222226"
                 border.width: 1
 
                 RowLayout {
@@ -481,14 +483,14 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             radius: 7
-                            color: root.activeTab === modelData.id ? "#45403d" : "transparent"
+                            color: root.activeTab === modelData.id ? "#27272a" : "transparent"
 
                             Behavior on color { ColorAnimation { duration: 100 } }
 
                             Text {
                                 anchors.centerIn: parent
                                 text: root.tr(modelData.labelKey)
-                                color: root.activeTab === modelData.id ? "#d4be98" : "#928374"
+                                color: root.activeTab === modelData.id ? "#fafafa" : "#71717a"
                                 font.pixelSize: 12
                                 font.weight: root.activeTab === modelData.id ? Font.DemiBold : Font.Normal
                                 font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
@@ -530,7 +532,7 @@ ApplicationWindow {
                         font.pixelSize: 13
                         font.weight: Font.Medium
                         font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-                        color: "#a89984"
+                        color: "#a1a1aa"
                     }
 
                     ColumnLayout {
@@ -640,8 +642,8 @@ ApplicationWindow {
                     Layout.preferredWidth: 84
                     Layout.preferredHeight: 38
                     radius: 7
-                    color: clearMouse.containsPress ? "#45403d" : (clearMouse.containsMouse ? "#3a3735" : "#32302f")
-                    border.color: clearBtn.activeFocus ? "#928374" : "#45403d"
+                    color: clearMouse.containsPress ? "#27272a" : (clearMouse.containsMouse ? "#1f1f23" : "#18181b")
+                    border.color: clearBtn.activeFocus ? "#71717a" : "#27272a"
                     border.width: 1
                     activeFocusOnTab: true
 
@@ -671,7 +673,7 @@ ApplicationWindow {
                     Text {
                         anchors.centerIn: parent
                         text: root.tr("clear_btn")
-                        color: clearBtn.activeFocus ? "#ddc7a1" : "#a89984"
+                        color: clearBtn.activeFocus ? "#ffffff" : "#a1a1aa"
                         font.pixelSize: 13
                         font.weight: Font.Medium
                         font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
@@ -692,8 +694,8 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 38
                     radius: 7
-                    color: saveMouse.containsPress ? "#89984f" : (saveMouse.containsMouse ? "#b8c473" : "#a9b665")
-                    border.color: saveBtn.activeFocus ? "#7daea3" : "transparent"
+                    color: saveMouse.containsPress ? "#d4d4d8" : (saveMouse.containsMouse ? "#e4e4e7" : "#fafafa")
+                    border.color: saveBtn.activeFocus ? "#3b82f6" : "transparent"
                     border.width: saveBtn.activeFocus ? 2 : 0
                     activeFocusOnTab: true
 
@@ -737,7 +739,7 @@ ApplicationWindow {
                     Text {
                         anchors.centerIn: parent
                         text: root.tr("save_btn")
-                        color: "#1b1b1b"
+                        color: "#09090b"
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                         font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
@@ -761,8 +763,8 @@ ApplicationWindow {
             width: parent.width + 12
             height: parent.height + 12
             radius: 12
-            color: "#282828"
-            border.color: "#45403d"
+            color: "#121215"
+            border.color: "#27272a"
             border.width: 1
             visible: opacity > 0
             opacity: root.showSettings ? 1.0 : 0.0
@@ -786,7 +788,7 @@ ApplicationWindow {
                         font.pixelSize: 17
                         font.weight: Font.DemiBold
                         font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-                        color: "#d4be98"
+                        color: "#fafafa"
                     }
 
                     Rectangle {
@@ -795,13 +797,13 @@ ApplicationWindow {
                         width: 28
                         height: 28
                         radius: 6
-                        color: closeXMouse.containsPress ? "#45403d" : (closeXMouse.containsMouse ? "#3a3735" : "transparent")
+                        color: closeXMouse.containsPress ? "#27272a" : (closeXMouse.containsMouse ? "#1f1f23" : "transparent")
 
                         Text {
                             anchors.centerIn: parent
                             text: "✕"
                             font.pixelSize: 12
-                            color: "#a89984"
+                            color: "#a1a1aa"
                         }
 
                         MouseArea {
@@ -820,7 +822,7 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
-                    color: "#3a3735"
+                    color: "#222226"
                 }
 
                 Flickable {
@@ -846,15 +848,15 @@ ApplicationWindow {
                         text: root.tr("language_label")
                         font.pixelSize: 12
                         font.weight: Font.Medium
-                        color: "#a89984"
+                        color: "#a1a1aa"
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
                         height: 36
                         radius: 7
-                        color: "#32302f"
-                        border.color: "#45403d"
+                        color: "#18181b"
+                        border.color: "#27272a"
                         border.width: 1
 
                         RowLayout {
@@ -868,12 +870,12 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 radius: 6
-                                color: parent.currentLang === "es" ? "#45403d" : "transparent"
+                                color: parent.currentLang === "es" ? "#27272a" : "transparent"
 
                                 Text {
                                     anchors.centerIn: parent
                                     text: "Español"
-                                    color: parent.parent.currentLang === "es" ? "#d4be98" : "#928374"
+                                    color: parent.parent.currentLang === "es" ? "#fafafa" : "#71717a"
                                     font.pixelSize: 12
                                     font.weight: parent.parent.currentLang === "es" ? Font.DemiBold : Font.Normal
                                 }
@@ -890,12 +892,12 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 radius: 6
-                                color: parent.currentLang === "en" ? "#45403d" : "transparent"
+                                color: parent.currentLang === "en" ? "#27272a" : "transparent"
 
                                 Text {
                                     anchors.centerIn: parent
                                     text: "English"
-                                    color: parent.parent.currentLang === "en" ? "#d4be98" : "#928374"
+                                    color: parent.parent.currentLang === "en" ? "#fafafa" : "#71717a"
                                     font.pixelSize: 12
                                     font.weight: parent.parent.currentLang === "en" ? Font.DemiBold : Font.Normal
                                 }
@@ -919,15 +921,15 @@ ApplicationWindow {
                         text: root.tr("output_folder_label")
                         font.pixelSize: 12
                         font.weight: Font.Medium
-                        color: "#a89984"
+                        color: "#a1a1aa"
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
                         height: 38
                         radius: 7
-                        color: "#32302f"
-                        border.color: "#45403d"
+                        color: "#18181b"
+                        border.color: "#27272a"
                         border.width: 1
 
                         RowLayout {
@@ -937,7 +939,7 @@ ApplicationWindow {
 
                             Text {
                                 text: (root.ctrl && root.ctrl.targetDirectory) ? root.ctrl.targetDirectory : "obs_output"
-                                color: "#d4be98"
+                                color: "#d4d4d8"
                                 font.pixelSize: 11
                                 elide: Text.ElideMiddle
                                 Layout.fillWidth: true
@@ -953,14 +955,14 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             height: 32
                             radius: 6
-                            color: browseMouse.containsPress ? "#45403d" : (browseMouse.containsMouse ? "#3a3735" : "#32302f")
-                            border.color: "#45403d"
+                            color: browseMouse.containsPress ? "#27272a" : (browseMouse.containsMouse ? "#202024" : "#18181b")
+                            border.color: "#27272a"
                             border.width: 1
 
                             Text {
                                 anchors.centerIn: parent
                                 text: root.tr("browse_btn")
-                                color: "#d4be98"
+                                color: "#d4d4d8"
                                 font.pixelSize: 11
                                 font.weight: Font.Medium
                             }
@@ -979,14 +981,14 @@ ApplicationWindow {
                             Layout.preferredWidth: 85
                             height: 32
                             radius: 6
-                            color: resetMouse.containsPress ? "#45403d" : (resetMouse.containsMouse ? "#3a3735" : "#32302f")
-                            border.color: "#45403d"
+                            color: resetMouse.containsPress ? "#27272a" : (resetMouse.containsMouse ? "#202024" : "#18181b")
+                            border.color: "#27272a"
                             border.width: 1
 
                             Text {
                                 anchors.centerIn: parent
                                 text: root.tr("reset_btn")
-                                color: "#a89984"
+                                color: "#a1a1aa"
                                 font.pixelSize: 11
                             }
 
@@ -1043,7 +1045,7 @@ ApplicationWindow {
                         text: root.tr("obs_section")
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
-                        color: "#d4be98"
+                        color: "#fafafa"
                     }
 
                     FormInput {
@@ -1066,14 +1068,14 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         height: 32
                         radius: 6
-                        color: testMouse.containsPress ? "#45403d" : (testMouse.containsMouse ? "#3a3735" : "#32302f")
-                        border.color: "#45403d"
+                        color: testMouse.containsPress ? "#27272a" : (testMouse.containsMouse ? "#202024" : "#18181b")
+                        border.color: "#27272a"
                         border.width: 1
 
                         Text {
                             anchors.centerIn: parent
                             text: root.tr(obsSection.testing ? "obs_testing" : "obs_test")
-                            color: "#d4be98"
+                            color: "#d4d4d8"
                             font.pixelSize: 11
                             font.weight: Font.Medium
                         }
@@ -1097,7 +1099,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         visible: text !== ""
                         text: obsSection.status
-                        color: obsSection.statusOk ? "#a9b665" : "#ea6962"
+                        color: obsSection.statusOk ? "#4ade80" : "#ef4444"
                         font.pixelSize: 11
                         wrapMode: Text.Wrap
                     }
@@ -1111,12 +1113,12 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     height: 36
                     radius: 7
-                    color: closeMouse.containsPress ? "#89984f" : (closeMouse.containsMouse ? "#b8c473" : "#a9b665")
+                    color: closeMouse.containsPress ? "#d4d4d8" : (closeMouse.containsMouse ? "#e4e4e7" : "#fafafa")
 
                     Text {
                         anchors.centerIn: parent
                         text: root.tr("close_btn")
-                        color: "#1b1b1b"
+                        color: "#09090b"
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
                     }
@@ -1144,8 +1146,8 @@ ApplicationWindow {
         width: toastContent.implicitWidth + 30
         height: 38
         radius: 19
-        color: isError ? "#3c1f1e" : "#32302f"
-        border.color: isError ? "#ea6962" : "#45403d"
+        color: isError ? "#1c1012" : "#18181b"
+        border.color: isError ? "#7f1d1d" : "#27272a"
         border.width: 1
         opacity: 0.0
         visible: opacity > 0
@@ -1180,7 +1182,7 @@ ApplicationWindow {
                     var cy = height / 2;
                     var radius = (width / 2) - 0.5;
 
-                    ctx.fillStyle = toast.isError ? "#ea6962" : "#ddc7a1";
+                    ctx.fillStyle = toast.isError ? "#ef4444" : "#ffffff";
                     ctx.beginPath();
                     ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
                     ctx.fill();
@@ -1208,7 +1210,7 @@ ApplicationWindow {
             Text {
                 id: toastText
                 text: ""
-                color: "#ddc7a1"
+                color: "#f4f4f5"
                 font.pixelSize: 13
                 font.weight: Font.Medium
                 font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
