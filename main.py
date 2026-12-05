@@ -19,10 +19,13 @@ TRANSLATIONS = {
     "es": {
         "title": "Detalles del Servicio",
         "subtitle": "Actualiza fuentes de texto en vivo en OBS Studio",
+        "tab_hymns": "Dir. de Himnos",
         "tab_sermonette": "Sermoncillo",
         "tab_announcements": "Anuncios",
         "tab_sermon": "Sermón",
-        "announcements_speaker_label": "Persona encargada de avisos",
+        "hymns_speaker_label": "Director de himnos",
+        "hymns_speaker_placeholder": "Ingresa el nombre...",
+        "announcements_speaker_label": "Persona encargada de Anuncios",
         "announcements_speaker_placeholder": "Ingresa el nombre...",
         "sermonette_title_label": "Título del sermoncillo / mensaje",
         "sermonette_title_placeholder": "Tema del sermoncillo...",
@@ -47,9 +50,12 @@ TRANSLATIONS = {
     "en": {
         "title": "Service Details",
         "subtitle": "Updates text sources live in OBS Studio",
+        "tab_hymns": "Hymn Direction",
         "tab_sermonette": "Sermonette",
         "tab_announcements": "Announcements",
         "tab_sermon": "Main Sermon",
+        "hymns_speaker_label": "Hymn director",
+        "hymns_speaker_placeholder": "Enter name...",
         "announcements_speaker_label": "Announcements speaker",
         "announcements_speaker_placeholder": "Enter speaker name...",
         "sermonette_title_label": "Sermonette / message title",
@@ -159,8 +165,8 @@ class AppController(QObject):
         parts = [p.strip() for p in (title, speaker) if p.strip()]
         return "\n".join(parts)
 
-    @Slot(str, str, str, str, str, str, result=bool)
-    def saveAll(self, ann_speaker, srm_title, srm_speaker, main_title, main_speaker, active_tab="sermon"):
+    @Slot(str, str, str, str, str, str, str, result=bool)
+    def saveAll(self, hymns_speaker, ann_speaker, srm_title, srm_speaker, main_title, main_speaker, active_tab="sermon"):
         """
         Saves all service sections to dedicated files, plus dynamic current files.
         """
@@ -168,6 +174,7 @@ class AppController(QObject):
             folder = Path(self._target_dir)
             folder.mkdir(parents=True, exist_ok=True)
 
+            hymns_spk = hymns_speaker.strip()
             ann_spk = ann_speaker.strip()
             srm_ttl = srm_title.strip()
             srm_spk = srm_speaker.strip()
@@ -175,6 +182,8 @@ class AppController(QObject):
             main_spk = main_speaker.strip()
 
             files = {
+                # Hymn Direction
+                "hymns_speaker.txt": hymns_spk,
                 # Announcements
                 "announcements_speaker.txt": ann_spk,
                 # Sermoncillo / Short Message
@@ -188,7 +197,11 @@ class AppController(QObject):
             }
 
             # Dynamic "current" overlay files based on active tab
-            if active_tab == "announcements":
+            if active_tab == "hymns":
+                files["current_title.txt"] = ""
+                files["current_speaker.txt"] = hymns_spk
+                files["current_combined.txt"] = hymns_spk
+            elif active_tab == "announcements":
                 files["current_title.txt"] = ""
                 files["current_speaker.txt"] = ann_spk
                 files["current_combined.txt"] = ann_spk

@@ -23,9 +23,12 @@ ApplicationWindow {
     readonly property var defaultStrings: ({
         title: "Detalles del Servicio",
         subtitle: "Actualiza fuentes de texto en vivo en OBS Studio",
+        tab_hymns: "Dir. de Himnos",
         tab_announcements: "Anuncios",
         tab_sermonette: "Sermoncillo",
         tab_sermon: "Sermón",
+        hymns_speaker_label: "Director de himnos",
+        hymns_speaker_placeholder: "Ingresa el nombre...",
         announcements_speaker_label: "Persona encargada de avisos",
         announcements_speaker_placeholder: "Ingresa el nombre...",
         sermonette_title_label: "Título del sermoncillo / mensaje",
@@ -52,16 +55,34 @@ ApplicationWindow {
     title: tr("title")
     color: "#09090b"
 
-    property string activeTab: "sermonette" // "announcements", "sermonette", "sermon"
+    property string activeTab: "sermonette" // "hymns", "announcements", "sermonette", "sermon"
     property bool showSettings: false
 
     Component.onCompleted: focusActiveTabInput()
 
     function focusActiveTabInput() {
-        if (activeTab === "announcements") annSpeakerInput.inputItem.forceActiveFocus();
+        if (activeTab === "hymns") hymnsSpeakerInput.inputItem.forceActiveFocus();
+        else if (activeTab === "announcements") annSpeakerInput.inputItem.forceActiveFocus();
         else if (activeTab === "sermonette") srmTitleInput.inputItem.forceActiveFocus();
         else mainTitleInput.inputItem.forceActiveFocus();
     }
+
+    readonly property var tabOrder: ["hymns", "announcements", "sermonette", "sermon"]
+
+    function navigateTab(direction) {
+        var idx = tabOrder.indexOf(activeTab);
+        var next = (idx + direction + tabOrder.length) % tabOrder.length;
+        activeTab = tabOrder[next];
+        focusActiveTabInput();
+    }
+
+    // Ctrl+L → next tab, Ctrl+H → previous tab (always active)
+    Shortcut { sequence: "Ctrl+L"; onActivated: root.navigateTab(+1) }
+    Shortcut { sequence: "Ctrl+H"; onActivated: root.navigateTab(-1) }
+
+    // Arrow keys → tab navigation when text input is not focused
+    Shortcut { sequence: "Right"; onActivated: root.navigateTab(+1) }
+    Shortcut { sequence: "Left";  onActivated: root.navigateTab(-1) }
 
     // DRY Reusable Form Input Field Component
     component FormInput: ColumnLayout {
@@ -225,8 +246,9 @@ ApplicationWindow {
 
                     Repeater {
                         model: [
-                            { id: "sermonette",    labelKey: "tab_sermonette" },
+                            { id: "hymns",         labelKey: "tab_hymns" },
                             { id: "announcements", labelKey: "tab_announcements" },
+                            { id: "sermonette",    labelKey: "tab_sermonette" },
                             { id: "sermon",        labelKey: "tab_sermon" }
                         ]
 
@@ -265,7 +287,21 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 135
 
-                // 1. Announcements: only speaker name needed
+                // 1. Hymn Direction: only the person directing
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 14
+                    visible: root.activeTab === "hymns"
+
+                    FormInput {
+                        id: hymnsSpeakerInput
+                        labelText: root.tr("hymns_speaker_label")
+                        placeholderText: root.tr("hymns_speaker_placeholder")
+                        onAccepted: saveBtn.triggerSave()
+                    }
+                }
+
+                // 2. Announcements: only speaker name needed
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 14
@@ -341,7 +377,9 @@ ApplicationWindow {
                     activeFocusOnTab: true
 
                     function triggerClear() {
-                        if (root.activeTab === "announcements") {
+                        if (root.activeTab === "hymns") {
+                            hymnsSpeakerInput.text = "";
+                        } else if (root.activeTab === "announcements") {
                             annSpeakerInput.text = "";
                         } else if (root.activeTab === "sermonette") {
                             srmTitleInput.text = "";
@@ -387,6 +425,7 @@ ApplicationWindow {
 
                     function triggerSave() {
                         var success = root.ctrl ? root.ctrl.saveAll(
+                            hymnsSpeakerInput.text,
                             annSpeakerInput.text,
                             srmTitleInput.text,
                             srmSpeakerInput.text,
