@@ -29,6 +29,16 @@ ApplicationWindow {
         tab_sermon: "Sermón",
         hymns_speaker_label: "Director de himnos",
         hymns_speaker_placeholder: "Ingresa el nombre...",
+        hymns_numbers_label: "Himnos del servicio (1–191)",
+        hymn_slot_1: "Himno 1",
+        hymn_slot_2: "Himno 2",
+        hymn_slot_3: "Himno 3",
+        hymn_slot_4: "Medio",
+        hymn_slot_5: "Final",
+        hymns_saved_toast: "Himnos actualizados en OBS",
+        hymn_not_found: "No se encontró el himno {n}",
+        hymn_invalid: "Número de himno inválido: {n}",
+        obs_not_connected: "No se pudo conectar a OBS: {err}",
         announcements_speaker_label: "Persona encargada de avisos",
         announcements_speaker_placeholder: "Ingresa el nombre...",
         sermonette_title_label: "Título del sermoncillo / mensaje",
@@ -135,6 +145,54 @@ ApplicationWindow {
                     anchors.fill: parent
                     verticalAlignment: Text.AlignVCenter
                 }
+            }
+        }
+    }
+
+    // Compact numbered input for the five service hymns
+    component HymnInput: ColumnLayout {
+        id: hcomp
+        property alias text: hin.text
+        property alias inputItem: hin
+        property string slotLabel: ""
+        signal accepted()
+
+        spacing: 4
+        Layout.fillWidth: true
+
+        Label {
+            text: hcomp.slotLabel
+            horizontalAlignment: Text.AlignHCenter
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            font.pixelSize: 10
+            font.weight: Font.Medium
+            font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+            color: "#71717a"
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            height: 34
+            radius: 7
+            color: "#18181b"
+            border.width: 1
+            border.color: hin.activeFocus ? "#52525b" : "#27272a"
+
+            Behavior on border.color { ColorAnimation { duration: 100 } }
+
+            TextInput {
+                id: hin
+                anchors.fill: parent
+                horizontalAlignment: TextInput.AlignHCenter
+                verticalAlignment: TextInput.AlignVCenter
+                font.pixelSize: 14
+                font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+                color: "#fafafa"
+                selectByMouse: true
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: IntValidator { bottom: 1; top: 191 }
+                onAccepted: hcomp.accepted()
             }
         }
     }
@@ -285,19 +343,63 @@ ApplicationWindow {
             // Form Panels (DRY instances of FormInput)
             Item {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 135
+                Layout.preferredHeight: 160
 
-                // 1. Hymn Direction: only the person directing
+                // 1. Hymns: director + five hymn numbers
                 ColumnLayout {
                     anchors.fill: parent
-                    spacing: 14
+                    spacing: 10
                     visible: root.activeTab === "hymns"
 
                     FormInput {
                         id: hymnsSpeakerInput
                         labelText: root.tr("hymns_speaker_label")
                         placeholderText: root.tr("hymns_speaker_placeholder")
-                        onAccepted: saveBtn.triggerSave()
+                        onAccepted: hymn1Input.inputItem.forceActiveFocus()
+                    }
+
+                    Label {
+                        text: root.tr("hymns_numbers_label")
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+                        color: "#a1a1aa"
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        HymnInput {
+                            id: hymn1Input
+                            slotLabel: root.tr("hymn_slot_1")
+                            text: root.ctrl ? String(root.ctrl.hymn1 || "") : ""
+                            onAccepted: hymn2Input.inputItem.forceActiveFocus()
+                        }
+                        HymnInput {
+                            id: hymn2Input
+                            slotLabel: root.tr("hymn_slot_2")
+                            text: root.ctrl ? String(root.ctrl.hymn2 || "") : ""
+                            onAccepted: hymn3Input.inputItem.forceActiveFocus()
+                        }
+                        HymnInput {
+                            id: hymn3Input
+                            slotLabel: root.tr("hymn_slot_3")
+                            text: root.ctrl ? String(root.ctrl.hymn3 || "") : ""
+                            onAccepted: hymn4Input.inputItem.forceActiveFocus()
+                        }
+                        HymnInput {
+                            id: hymn4Input
+                            slotLabel: root.tr("hymn_slot_4")
+                            text: root.ctrl ? String(root.ctrl.hymn4 || "") : ""
+                            onAccepted: hymn5Input.inputItem.forceActiveFocus()
+                        }
+                        HymnInput {
+                            id: hymn5Input
+                            slotLabel: root.tr("hymn_slot_5")
+                            text: root.ctrl ? String(root.ctrl.hymn5 || "") : ""
+                            onAccepted: saveBtn.triggerSave()
+                        }
                     }
                 }
 
@@ -379,6 +481,11 @@ ApplicationWindow {
                     function triggerClear() {
                         if (root.activeTab === "hymns") {
                             hymnsSpeakerInput.text = "";
+                            hymn1Input.text = "";
+                            hymn2Input.text = "";
+                            hymn3Input.text = "";
+                            hymn4Input.text = "";
+                            hymn5Input.text = "";
                         } else if (root.activeTab === "announcements") {
                             annSpeakerInput.text = "";
                         } else if (root.activeTab === "sermonette") {
@@ -434,10 +541,26 @@ ApplicationWindow {
                             root.activeTab
                         ) : true;
 
-                        if (success) {
-                            toast.show(root.tr("saved_toast"));
-                        } else {
+                        if (!success) {
                             toast.showError(root.tr("error_toast"));
+                            return;
+                        }
+
+                        if (root.activeTab === "hymns" && root.ctrl) {
+                            var error = root.ctrl.saveHymns(
+                                hymn1Input.text,
+                                hymn2Input.text,
+                                hymn3Input.text,
+                                hymn4Input.text,
+                                hymn5Input.text
+                            );
+                            if (error !== "") {
+                                toast.showError(error);
+                                return;
+                            }
+                            toast.show(root.tr("hymns_saved_toast"));
+                        } else {
+                            toast.show(root.tr("saved_toast"));
                         }
                     }
 

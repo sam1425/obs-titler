@@ -1,5 +1,8 @@
+import json
 import os
+import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 # Suppress harmless internal QtSvg buffer warnings when loading Linux system icons
@@ -14,6 +17,8 @@ try:
 except ImportError:
     raise SystemExit("Error: PySide6 required. Run: uv add pyside6-essentials")
 
+from obs_ws import ObsWS
+
 
 TRANSLATIONS = {
     "es": {
@@ -25,6 +30,16 @@ TRANSLATIONS = {
         "tab_sermon": "Sermón",
         "hymns_speaker_label": "Director de himnos",
         "hymns_speaker_placeholder": "Ingresa el nombre...",
+        "hymns_numbers_label": "Himnos del servicio (1–191)",
+        "hymn_slot_1": "Himno 1",
+        "hymn_slot_2": "Himno 2",
+        "hymn_slot_3": "Himno 3",
+        "hymn_slot_4": "Medio",
+        "hymn_slot_5": "Final",
+        "hymns_saved_toast": "Himnos actualizados en OBS",
+        "hymn_not_found": "No se encontró el himno {n}",
+        "hymn_invalid": "Número de himno inválido: {n}",
+        "obs_not_connected": "No se pudo conectar a OBS: {err}",
         "announcements_speaker_label": "Persona encargada de Anuncios",
         "announcements_speaker_placeholder": "Ingresa el nombre...",
         "sermonette_title_label": "Título del sermoncillo / mensaje",
@@ -56,6 +71,16 @@ TRANSLATIONS = {
         "tab_sermon": "Main Sermon",
         "hymns_speaker_label": "Hymn director",
         "hymns_speaker_placeholder": "Enter name...",
+        "hymns_numbers_label": "Service hymns (1–191)",
+        "hymn_slot_1": "Hymn 1",
+        "hymn_slot_2": "Hymn 2",
+        "hymn_slot_3": "Hymn 3",
+        "hymn_slot_4": "Middle",
+        "hymn_slot_5": "Final",
+        "hymns_saved_toast": "Hymns updated in OBS",
+        "hymn_not_found": "Hymn {n} not found",
+        "hymn_invalid": "Invalid hymn number: {n}",
+        "obs_not_connected": "Could not reach OBS: {err}",
         "announcements_speaker_label": "Announcements speaker",
         "announcements_speaker_placeholder": "Enter speaker name...",
         "sermonette_title_label": "Sermonette / message title",
@@ -93,10 +118,31 @@ def get_app_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
+# OBS control (obs-websocket is built into OBS 28+; auth is off on the church PC).
+OBS_HOST = os.environ.get("OBS_WS_HOST", "127.0.0.1")
+OBS_PORT = int(os.environ.get("OBS_WS_PORT", "4455"))
+OBS_PASSWORD = os.environ.get("OBS_WS_PASSWORD", "")
+
+# Scene ↔ OBS media-source mapping from the "Main" scene collection.
+HYMN_SLOTS = (
+    ("Hymn1", "Media"),
+    ("Hymn2", "Media 2"),
+    ("Hymn3", "Media 3"),
+    ("HymnMiddle", "Media 4"),
+    ("HymnEnd", "Media 5"),
+)
+
+DEFAULT_HYMN_DIR = Path(
+    os.environ.get("OBS_HYMNS_DIR", str(Path.home() / "Videos" / "hymns"))
+)
+VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".m4v", ".webm", ".avi"}
+
+
 class AppController(QObject):
     languageChanged = Signal(str)
     directoryChanged = Signal(str)
     stringsChanged = Signal()
+    hymnsChanged = Signal()
 
     def __init__(self):
         super().__init__()
@@ -116,6 +162,30 @@ class AppController(QObject):
 
         Path(self._target_dir).mkdir(parents=True, exist_ok=True)
 
+        # Hymn selection (1–191), persisted between services.
+        saved_hymn_dir = self._settings.value("hymns_dir", "")
+        self._hymn_dir = Path(saved_hymn_dir) if saved_hymn_dir else DEFAULT_HYMN_DIR
+        self._hymns = self._load_saved_hymns()
+        self._hymn_index_cache = None
+        self._hymn_index_mtime = None
+
+    def _load_saved_hymns(self):
+        raw = self._settings.value("hymns", "")
+        try:
+            values = raw if isinstance(raw, list) else (json.loads(raw) if raw else [])
+        except (TypeError, ValueError):
+            values = []
+        if not isinstance(values, list) or len(values) != 5:
+            values = [0, 0, 0, 0, 0]
+        cleaned = []
+        for value in values:
+            try:
+                number = int(value)
+            except (TypeError, ValueError):
+                number = 0
+            cleaned.append(number if 1 <= number <= 191 else 0)
+        return cleaned
+
     # --- Language Properties ---
     @Property(str, notify=languageChanged)
     def language(self):
@@ -132,6 +202,27 @@ class AppController(QObject):
     @Property("QVariantMap", notify=stringsChanged)
     def strings(self):
         return TRANSLATIONS.get(self._language, TRANSLATIONS["es"])
+
+    # --- Hymn Properties ---
+    @Property(int, notify=hymnsChanged)
+    def hymn1(self):
+        return self._hymns[0]
+
+    @Property(int, notify=hymnsChanged)
+    def hymn2(self):
+        return self._hymns[1]
+
+    @Property(int, notify=hymnsChanged)
+    def hymn3(self):
+        return self._hymns[2]
+
+    @Property(int, notify=hymnsChanged)
+    def hymn4(self):
+        return self._hymns[3]
+
+    @Property(int, notify=hymnsChanged)
+    def hymn5(self):
+        return self._hymns[4]
 
     # --- Directory Properties ---
     @Property(str, notify=directoryChanged)
@@ -158,6 +249,131 @@ class AppController(QObject):
         self._settings.setValue("output_dir", "")
         Path(self._target_dir).mkdir(parents=True, exist_ok=True)
         self.directoryChanged.emit(self._target_dir)
+
+    # --- Hymn Selection ---
+    def _tr(self, key: str) -> str:
+        return TRANSLATIONS.get(self._language, TRANSLATIONS["es"]).get(key, key)
+
+    def _hymn_index(self):
+        """Scan the hymns folder once and map number -> filename.
+
+        The result is cached and rebuilt only when the folder changes.
+        """
+        try:
+            mtime = self._hymn_dir.stat().st_mtime_ns
+        except OSError:
+            return {}
+        if self._hymn_index_cache is not None and self._hymn_index_mtime == mtime:
+            return self._hymn_index_cache
+
+        index = {}
+        try:
+            with os.scandir(self._hymn_dir) as entries:
+                for entry in entries:
+                    if not entry.is_file():
+                        continue
+                    name = entry.name
+                    if os.path.splitext(name)[1].lower() not in VIDEO_EXTENSIONS:
+                        continue
+                    match = re.match(r"^(\d+)", name)
+                    if not match:
+                        continue
+                    number = int(match.group(1))
+                    previous = index.get(number)
+                    if previous is None or name < previous:
+                        index[number] = name
+        except OSError as err:
+            print(f"Cannot scan hymn folder: {err}")
+            return {}
+
+        self._hymn_index_cache = index
+        self._hymn_index_mtime = mtime
+        return index
+
+    def _hymn_path(self, number: int, index=None):
+        """Resolve a hymn number to its video file (files start with 001…191)."""
+        if index is None:
+            index = self._hymn_index()
+        name = index.get(number)
+        return self._hymn_dir / name if name else None
+
+    def _write_hymns_json(self, resolved):
+        try:
+            folder = Path(self._target_dir)
+            folder.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "updated": datetime.now().isoformat(timespec="seconds"),
+                "hymns": [
+                    {
+                        "slot": index + 1,
+                        "scene": scene,
+                        "source": source,
+                        "file": str(path) if path is not None else "",
+                    }
+                    for index, (scene, source, path) in enumerate(resolved)
+                ],
+            }
+            with open(folder / "hymns.json", "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=2)
+        except OSError as err:
+            print(f"Error saving hymns.json: {err}")
+
+    @Slot(str, str, str, str, str, result=str)
+    def saveHymns(self, first, second, third, middle, final):
+        """Resolve five hymn numbers and push them to the OBS media sources.
+
+        Returns an empty string on success, or a human-readable error message.
+        """
+        numbers = []
+        for raw in (first, second, third, middle, final):
+            text = (raw or "").strip()
+            if not text:
+                numbers.append(0)
+                continue
+            try:
+                number = int(text)
+            except ValueError:
+                return self._tr("hymn_invalid").replace("{n}", text)
+            if not 1 <= number <= 191:
+                return self._tr("hymn_invalid").replace("{n}", text)
+            numbers.append(number)
+
+        index = self._hymn_index()
+        resolved = []
+        for (scene, source), number in zip(HYMN_SLOTS, numbers):
+            if number == 0:
+                resolved.append((scene, source, None))
+                continue
+            path = self._hymn_path(number, index)
+            if path is None:
+                return self._tr("hymn_not_found").replace("{n}", str(number))
+            resolved.append((scene, source, path))
+
+        self._hymns = numbers
+        self._settings.setValue("hymns", json.dumps(numbers))
+        self.hymnsChanged.emit()
+        self._write_hymns_json(resolved)
+
+        updates = [
+            (source, str(path))
+            for (_scene, source, path) in resolved
+            if path is not None
+        ]
+        if not updates:
+            return ""
+
+        try:
+            with ObsWS(OBS_HOST, OBS_PORT, OBS_PASSWORD) as client:
+                for source, path in updates:
+                    client.request("SetInputSettings", {
+                        "inputName": source,
+                        "inputSettings": {"local_file": path},
+                        "overlay": True,
+                    })
+        except Exception as err:
+            print(f"OBS hymn update failed: {err}")
+            return self._tr("obs_not_connected").replace("{err}", str(err))
+        return ""
 
     # --- DRY File Writing ---
     @staticmethod
