@@ -157,6 +157,46 @@ ApplicationWindow {
         property string slotLabel: ""
         signal accepted()
 
+        // Search dropdown state
+        property var results: []
+        property bool navigated: false
+
+        function refresh() {
+            results = root.ctrl ? root.ctrl.searchHymns(hin.text) : []
+            navigated = false
+            list.currentIndex = 0
+            if (results.length > 0) dropdown.open()
+            else dropdown.close()
+        }
+
+        // Double-click: the whole list, scrolled to the current hymn
+        function showAll() {
+            results = root.ctrl ? root.ctrl.allHymns() : []
+            navigated = false
+            if (results.length === 0) return
+            var current = results.findIndex(h => h.number === Number(hin.text))
+            list.currentIndex = Math.max(0, current)
+            dropdown.open()
+            list.forceLayout()
+            list.positionViewAtIndex(list.currentIndex, ListView.Center)
+            hin.selectAll()
+        }
+
+        // Fills in the highlighted hymn. A typed number is never swapped
+        // for a different one unless it was picked with the arrows or mouse.
+        function choose() {
+            var hit = results[list.currentIndex]
+            var typed = hin.text.trim()
+            if (hit && (navigated || (typed !== "" && !/^\d+$/.test(typed)) || Number(typed) === hit.number))
+                hin.text = String(hit.number)
+            dropdown.close()
+        }
+
+        function move(step) {
+            navigated = true
+            list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + step))
+        }
+
         spacing: 4
         Layout.fillWidth: true
 
@@ -190,9 +230,97 @@ ApplicationWindow {
                 font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
                 color: "#fafafa"
                 selectByMouse: true
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 1; top: 191 }
+                activeFocusOnTab: true
+                clip: true
+                onTextEdited: hcomp.refresh()
+                // Select everything on entering the box, so typing replaces it
+                onActiveFocusChanged: {
+                    if (activeFocus) Qt.callLater(hin.selectAll)
+                    else dropdown.close()
+                }
+
+                TapHandler {
+                    onTapped: (point, button) => {
+                        if (tapCount === 2) {
+                            hin.forceActiveFocus()
+                            Qt.callLater(hcomp.showAll)
+                        }
+                    }
+                }
                 onAccepted: hcomp.accepted()
+
+                Keys.onPressed: (event) => {
+                    if (!dropdown.visible) return
+                    if (event.key === Qt.Key_Down) hcomp.move(1)
+                    else if (event.key === Qt.Key_Up) hcomp.move(-1)
+                    else if (event.key === Qt.Key_Escape) dropdown.close()
+                    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        hcomp.choose()
+                        hcomp.accepted()
+                    } else return
+                    event.accepted = true
+                }
+            }
+
+            Popup {
+                id: dropdown
+                y: parent.height + 4
+                width: 280
+                margins: 8          // keeps it inside the window
+                padding: 4
+                focus: false        // typing stays in the input
+                closePolicy: Popup.CloseOnPressOutsideParent
+
+                background: Rectangle {
+                    radius: 8
+                    color: "#18181b"
+                    border.color: "#27272a"
+                }
+
+                contentItem: ListView {
+                    id: list
+                    implicitHeight: Math.min(count, 5) * 30
+                    model: hcomp.results
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+
+                    delegate: Rectangle {
+                        width: ListView.view.width
+                        height: 30
+                        radius: 6
+                        color: ListView.isCurrentItem ? "#27272a" : "transparent"
+
+                        Text {
+                            x: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.number
+                            color: "#71717a"
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            x: 46
+                            width: parent.width - 54
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.title
+                            color: "#fafafa"
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onPositionChanged: list.currentIndex = index
+                            onClicked: {
+                                list.currentIndex = index
+                                hcomp.navigated = true
+                                hcomp.choose()
+                            }
+                        }
+                    }
+                }
             }
         }
     }

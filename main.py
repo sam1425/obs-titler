@@ -17,6 +17,7 @@ try:
 except ImportError:
     raise SystemExit("Error: PySide6 required. Run: uv add pyside6-essentials")
 
+from hymn_search import HymnSearch
 from obs_ws import ObsWS
 
 
@@ -168,6 +169,10 @@ class AppController(QObject):
         self._hymns = self._load_saved_hymns()
         self._hymn_index_cache = None
         self._hymn_index_mtime = None
+        self._search = None
+        self._search_source = None
+        self._hymn_index()  # warm the cache so the first keystroke is instant
+        self._search_engine()
 
     def _load_saved_hymns(self):
         raw = self._settings.value("hymns", "")
@@ -290,12 +295,22 @@ class AppController(QObject):
         self._hymn_index_mtime = mtime
         return index
 
-    def _hymn_path(self, number: int, index=None):
-        """Resolve a hymn number to its video file (files start with 001…191)."""
-        if index is None:
-            index = self._hymn_index()
-        name = index.get(number)
-        return self._hymn_dir / name if name else None
+    def _search_engine(self):
+        """Rebuild the search index only when the folder scan changes."""
+        files = self._hymn_index()
+        if self._search is None or files != self._search_source:
+            self._search = HymnSearch(files)
+            self._search_source = files
+        return self._search
+
+    @Slot(result="QVariantList")
+    def allHymns(self):
+        titles = self._search_engine().titles
+        return [{"number": n, "title": t} for n, t in titles.items()]
+
+    @Slot(str, result="QVariantList")
+    def searchHymns(self, query):
+        return self._search_engine().search(query)
 
     def _write_hymns_json(self, resolved):
         try:
@@ -313,8 +328,7 @@ class AppController(QObject):
                     for index, (scene, source, path) in enumerate(resolved)
                 ],
             }
-            with open(folder / "hymns.json", "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
+            self._write_text(folder / "hymns.json", json.dumps(payload, ensure_ascii=False, indent=2))
         except OSError as err:
             print(f"Error saving hymns.json: {err}")
 
@@ -344,10 +358,10 @@ class AppController(QObject):
             if number == 0:
                 resolved.append((scene, source, None))
                 continue
-            path = self._hymn_path(number, index)
-            if path is None:
+            name = index.get(number)
+            if name is None:
                 return self._tr("hymn_not_found").replace("{n}", str(number))
-            resolved.append((scene, source, path))
+            resolved.append((scene, source, self._hymn_dir / name))
 
         self._hymns = numbers
         self._settings.setValue("hymns", json.dumps(numbers))
@@ -376,6 +390,22 @@ class AppController(QObject):
         return ""
 
     # --- DRY File Writing ---
+    @staticmethod
+    def _write_text(path: Path, content: str):
+        """Skip unchanged files; replace atomically so OBS never reads a half-written one."""
+        try:
+            if path.read_text(encoding="utf-8") == content:
+                return
+        except (OSError, UnicodeError):
+            pass
+        temp = path.with_name(path.name + ".tmp")
+        temp.write_text(content, encoding="utf-8")
+        try:
+            os.replace(temp, path)
+        except PermissionError:  # Windows: target is open in another program
+            path.write_text(content, encoding="utf-8")
+            temp.unlink(missing_ok=True)
+
     @staticmethod
     def _combine(title: str, speaker: str) -> str:
         parts = [p.strip() for p in (title, speaker) if p.strip()]
@@ -413,26 +443,18 @@ class AppController(QObject):
             }
 
             # Dynamic "current" overlay files based on active tab
-            if active_tab == "hymns":
-                files["current_title.txt"] = ""
-                files["current_speaker.txt"] = hymns_spk
-                files["current_combined.txt"] = hymns_spk
-            elif active_tab == "announcements":
-                files["current_title.txt"] = ""
-                files["current_speaker.txt"] = ann_spk
-                files["current_combined.txt"] = ann_spk
-            elif active_tab == "sermonette":
-                files["current_title.txt"] = srm_ttl
-                files["current_speaker.txt"] = srm_spk
-                files["current_combined.txt"] = files["sermonette_combined.txt"]
-            else:  # sermon
-                files["current_title.txt"] = main_ttl
-                files["current_speaker.txt"] = main_spk
-                files["current_combined.txt"] = files["sermon_combined.txt"]
+            current = {
+                "hymns": ("", hymns_spk),
+                "announcements": ("", ann_spk),
+                "sermonette": (srm_ttl, srm_spk),
+            }
+            title, speaker = current.get(active_tab, (main_ttl, main_spk))
+            files["current_title.txt"] = title
+            files["current_speaker.txt"] = speaker
+            files["current_combined.txt"] = self._combine(title, speaker)
 
             for filename, content in files.items():
-                with open(folder / filename, "w", encoding="utf-8") as f:
-                    f.write(content)
+                self._write_text(folder / filename, content)
 
             return True
         except Exception as err:
