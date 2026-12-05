@@ -70,6 +70,13 @@ ApplicationWindow {
 
     Component.onCompleted: focusActiveTabInput()
 
+    // Only the hymns tab needs a taller window
+    onActiveTabChanged: {
+        var tall = activeTab === "hymns"
+        minimumHeight = tall ? 560 : 400
+        height = tall ? 580 : 440
+    }
+
     function focusActiveTabInput() {
         if (activeTab === "hymns") hymnsSpeakerInput.inputItem.forceActiveFocus();
         else if (activeTab === "announcements") annSpeakerInput.inputItem.forceActiveFocus();
@@ -150,12 +157,27 @@ ApplicationWindow {
     }
 
     // Compact numbered input for the five service hymns
-    component HymnInput: ColumnLayout {
+    component HymnInput: RowLayout {
         id: hcomp
         property alias text: hin.text
         property alias inputItem: hin
         property string slotLabel: ""
         signal accepted()
+
+        // Name shown beside a typed or saved number
+        readonly property string hymnName: {
+            if (!root.ctrl || !/^\d+$/.test(hin.text)) return ""
+            var hit = root.ctrl.allHymns().find(h => h.number === Number(hin.text))
+            return hit ? hit.title : ""
+        }
+
+        // Opens under the box, or above it when there isn't room below
+        function openDropdown() {
+            var needed = Math.min(results.length, 5) * 30 + 8
+            var below = root.height - box.mapToItem(null, 0, box.height).y
+            dropdown.y = below >= needed + 12 ? box.height + 4 : -needed - 4
+            dropdown.open()
+        }
 
         // Search dropdown state
         property var results: []
@@ -165,7 +187,7 @@ ApplicationWindow {
             results = root.ctrl ? root.ctrl.searchHymns(hin.text) : []
             navigated = false
             list.currentIndex = 0
-            if (results.length > 0) dropdown.open()
+            if (results.length > 0) openDropdown()
             else dropdown.close()
         }
 
@@ -176,7 +198,7 @@ ApplicationWindow {
             if (results.length === 0) return
             var current = results.findIndex(h => h.number === Number(hin.text))
             list.currentIndex = Math.max(0, current)
-            dropdown.open()
+            openDropdown()
             list.forceLayout()
             list.positionViewAtIndex(list.currentIndex, ListView.Center)
             hin.selectAll()
@@ -197,21 +219,21 @@ ApplicationWindow {
             list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + step))
         }
 
-        spacing: 4
+        spacing: 10
         Layout.fillWidth: true
 
         Label {
             text: hcomp.slotLabel
-            horizontalAlignment: Text.AlignHCenter
-            Layout.fillWidth: true
+            Layout.preferredWidth: 60
             elide: Text.ElideRight
-            font.pixelSize: 10
+            font.pixelSize: 12
             font.weight: Font.Medium
             font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
             color: "#71717a"
         }
 
         Rectangle {
+            id: box
             Layout.fillWidth: true
             height: 34
             radius: 7
@@ -224,7 +246,8 @@ ApplicationWindow {
             TextInput {
                 id: hin
                 anchors.fill: parent
-                horizontalAlignment: TextInput.AlignHCenter
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
                 verticalAlignment: TextInput.AlignVCenter
                 font.pixelSize: 14
                 font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
@@ -262,10 +285,19 @@ ApplicationWindow {
                 }
             }
 
+            Text {
+                x: 54
+                width: parent.width - 64
+                anchors.verticalCenter: parent.verticalCenter
+                text: hcomp.hymnName
+                color: "#a1a1aa"
+                font.pixelSize: 13
+                elide: Text.ElideRight
+            }
+
             Popup {
                 id: dropdown
-                y: parent.height + 4
-                width: 280
+                width: box.width
                 margins: 8          // keeps it inside the window
                 padding: 4
                 focus: false        // typing stays in the input
@@ -471,7 +503,7 @@ ApplicationWindow {
             // Form Panels (DRY instances of FormInput)
             Item {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 160
+                Layout.preferredHeight: root.activeTab === "hymns" ? 300 : 160
 
                 // 1. Hymns: director + five hymn numbers
                 ColumnLayout {
@@ -494,7 +526,7 @@ ApplicationWindow {
                         color: "#a1a1aa"
                     }
 
-                    RowLayout {
+                    ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 6
 

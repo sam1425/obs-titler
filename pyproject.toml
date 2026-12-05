@@ -5,6 +5,7 @@ description = "Minimal desktop overlay controller for OBS Studio"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "obsws-python>=1.8.1",
     "pyside6-essentials>=6.5.0",
     "rapidfuzz>=3.14.5",
 ]
