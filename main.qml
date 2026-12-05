@@ -784,6 +784,20 @@ ApplicationWindow {
                     color: "#222226"
                 }
 
+                Flickable {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: width
+                    contentHeight: settingsBody.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+
+                    ColumnLayout {
+                        id: settingsBody
+                        width: parent.width - 10
+                        spacing: 18
+
                 // Language Selector
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -948,7 +962,110 @@ ApplicationWindow {
                     }
                 }
 
-                Item { Layout.fillHeight: true }
+                // OBS Connection
+                ColumnLayout {
+                    id: obsSection
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    property string status: ""
+                    property bool statusOk: false
+                    property bool testing: false
+
+                    function load() {
+                        status = ""
+                        if (!root.ctrl) return
+                        obsHostInput.text = root.ctrl.obsHost
+                        obsPortInput.text = root.ctrl.obsPort
+                        obsPasswordInput.text = root.ctrl.obsPassword
+                    }
+
+                    Component.onCompleted: load()
+
+                    // Load when Settings opens, save when it closes
+                    Connections {
+                        target: root
+                        function onShowSettingsChanged() {
+                            if (root.showSettings) obsSection.load()
+                            else if (root.ctrl) root.ctrl.setObsConfig(obsHostInput.text, obsPortInput.text, obsPasswordInput.text)
+                        }
+                    }
+
+                    Connections {
+                        target: root.ctrl
+                        function onObsTestFinished(ok, message) {
+                            obsSection.testing = false
+                            obsSection.statusOk = ok
+                            obsSection.status = message
+                        }
+                    }
+
+                    Label {
+                        text: root.tr("obs_section")
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: "#fafafa"
+                    }
+
+                    FormInput {
+                        id: obsHostInput
+                        labelText: root.tr("obs_host")
+                        placeholderText: "127.0.0.1"
+                    }
+                    FormInput {
+                        id: obsPortInput
+                        labelText: root.tr("obs_port")
+                        placeholderText: "4455"
+                    }
+                    FormInput {
+                        id: obsPasswordInput
+                        labelText: root.tr("obs_password")
+                        Component.onCompleted: inputItem.echoMode = TextInput.Password
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 32
+                        radius: 6
+                        color: testMouse.containsPress ? "#27272a" : (testMouse.containsMouse ? "#202024" : "#18181b")
+                        border.color: "#27272a"
+                        border.width: 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: root.tr(obsSection.testing ? "obs_testing" : "obs_test")
+                            color: "#d4d4d8"
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                        }
+
+                        MouseArea {
+                            id: testMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: !obsSection.testing
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (!root.ctrl) return
+                                obsSection.status = ""
+                                obsSection.testing = true
+                                root.ctrl.testObsConnection(obsHostInput.text, obsPortInput.text, obsPasswordInput.text)
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: obsSection.status
+                        color: obsSection.statusOk ? "#4ade80" : "#ef4444"
+                        font.pixelSize: 11
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                    }
+                }
 
                 // Done Button
                 Rectangle {

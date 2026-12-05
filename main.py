@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -17,12 +18,24 @@ try:
 except ImportError:
     raise SystemExit("Error: PySide6 required. Run: uv add pyside6-essentials")
 
+try:
+    import obsws_python as obs
+except ImportError:
+    raise SystemExit("Error: obsws-python required. Run: uv add obsws-python")
+
 from hymn_search import HymnSearch
-from obs_ws import ObsWS
 
 
 TRANSLATIONS = {
     "es": {
+        "obs_section": "Conexión con OBS",
+        "obs_host": "Servidor",
+        "obs_port": "Puerto",
+        "obs_password": "Contraseña",
+        "obs_test": "Probar conexión",
+        "obs_testing": "Conectando...",
+        "obs_connected": "Conectado (OBS {v})",
+        "obs_bad_port": "Puerto inválido",
         "title": "Detalles del Servicio",
         "subtitle": "Actualiza fuentes de texto en vivo en OBS Studio",
         "tab_hymns": "Dir. de Himnos",
@@ -64,6 +77,14 @@ TRANSLATIONS = {
         "close_btn": "Listo",
     },
     "en": {
+        "obs_section": "OBS connection",
+        "obs_host": "Host",
+        "obs_port": "Port",
+        "obs_password": "Password",
+        "obs_test": "Test connection",
+        "obs_testing": "Connecting...",
+        "obs_connected": "Connected (OBS {v})",
+        "obs_bad_port": "Invalid port",
         "title": "Service Details",
         "subtitle": "Updates text sources live in OBS Studio",
         "tab_hymns": "Hymn Direction",
@@ -119,7 +140,7 @@ def get_app_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
-# OBS control (obs-websocket is built into OBS 28+; auth is off on the church PC).
+# Defaults for the OBS connection; values saved in Settings take priority.
 OBS_HOST = os.environ.get("OBS_WS_HOST", "127.0.0.1")
 OBS_PORT = int(os.environ.get("OBS_WS_PORT", "4455"))
 OBS_PASSWORD = os.environ.get("OBS_WS_PASSWORD", "")
@@ -144,6 +165,8 @@ class AppController(QObject):
     directoryChanged = Signal(str)
     stringsChanged = Signal()
     hymnsChanged = Signal()
+    obsConfigChanged = Signal()
+    obsTestFinished = Signal(bool, str)
 
     def __init__(self):
         super().__init__()
@@ -162,6 +185,11 @@ class AppController(QObject):
             self._target_dir = self._default_dir
 
         Path(self._target_dir).mkdir(parents=True, exist_ok=True)
+
+        # OBS connection (the password is stored unencrypted)
+        self._obs_host = str(self._settings.value("obs_host", OBS_HOST))
+        self._obs_port = self._parse_port(self._settings.value("obs_port", OBS_PORT)) or 4455
+        self._obs_password = str(self._settings.value("obs_password", OBS_PASSWORD))
 
         # Hymn selection (1–191), persisted between services.
         saved_hymn_dir = self._settings.value("hymns_dir", "")
@@ -207,6 +235,71 @@ class AppController(QObject):
     @Property("QVariantMap", notify=stringsChanged)
     def strings(self):
         return TRANSLATIONS.get(self._language, TRANSLATIONS["es"])
+
+    # --- OBS Connection ---
+    @staticmethod
+    def _parse_port(value) -> int:
+        """Return a valid port number, or 0."""
+        try:
+            port = int(str(value).strip())
+        except ValueError:
+            return 0
+        return port if 1 <= port <= 65535 else 0
+
+    @Property(str, notify=obsConfigChanged)
+    def obsHost(self):
+        return self._obs_host
+
+    @Property(str, notify=obsConfigChanged)
+    def obsPort(self):
+        return str(self._obs_port)
+
+    @Property(str, notify=obsConfigChanged)
+    def obsPassword(self):
+        return self._obs_password
+
+    @Slot(str, str, str, result=bool)
+    def setObsConfig(self, host, port, password):
+        number = self._parse_port(port)
+        if not number:
+            return False
+        self._obs_host = host.strip() or "127.0.0.1"
+        self._obs_port = number
+        self._obs_password = password
+        self._settings.setValue("obs_host", self._obs_host)
+        self._settings.setValue("obs_port", number)
+        self._settings.setValue("obs_password", password)
+        self.obsConfigChanged.emit()
+        return True
+
+    def _connect_obs(self):
+        return obs.ReqClient(
+            host=self._obs_host,
+            port=self._obs_port,
+            password=self._obs_password,
+            timeout=3,
+        )
+
+    @Slot(str, str, str)
+    def testObsConnection(self, host, port, password):
+        """Save the fields and test them in the background."""
+        if not self.setObsConfig(host, port, password):
+            self.obsTestFinished.emit(False, self._tr("obs_bad_port"))
+            return
+        threading.Thread(target=self._run_obs_test, daemon=True).start()
+
+    def _run_obs_test(self):
+        try:
+            client = self._connect_obs()
+            try:
+                version = client.get_version().obs_version
+            finally:
+                client.disconnect()
+        except Exception as err:
+            message = str(err) or type(err).__name__
+            self.obsTestFinished.emit(False, self._tr("obs_not_connected").replace("{err}", message))
+        else:
+            self.obsTestFinished.emit(True, self._tr("obs_connected").replace("{v}", version))
 
     # --- Hymn Properties ---
     @Property(int, notify=hymnsChanged)
@@ -377,13 +470,16 @@ class AppController(QObject):
             return ""
 
         try:
-            with ObsWS(OBS_HOST, OBS_PORT, OBS_PASSWORD) as client:
+            client = self._connect_obs()
+            try:
                 for source, path in updates:
-                    client.request("SetInputSettings", {
+                    client.send("SetInputSettings", {
                         "inputName": source,
                         "inputSettings": {"local_file": path},
                         "overlay": True,
                     })
+            finally:
+                client.disconnect()
         except Exception as err:
             print(f"OBS hymn update failed: {err}")
             return self._tr("obs_not_connected").replace("{err}", str(err))
