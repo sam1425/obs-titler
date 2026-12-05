@@ -17,50 +17,8 @@ ApplicationWindow {
         if (ctrl && ctrl.strings && ctrl.strings[key] !== undefined) {
             return ctrl.strings[key];
         }
-        return defaultStrings[key] || "";
+        return "";
     }
-
-    readonly property var defaultStrings: ({
-        title: "Detalles del Servicio",
-        subtitle: "Actualiza fuentes de texto en vivo en OBS Studio",
-        tab_hymns: "Dir. de Himnos",
-        tab_announcements: "Anuncios",
-        tab_sermonette: "Sermoncillo",
-        tab_sermon: "Sermón",
-        hymns_speaker_label: "Director de himnos",
-        hymns_speaker_placeholder: "Ingresa el nombre...",
-        hymns_numbers_label: "Himnos del servicio (1–191)",
-        hymn_slot_1: "Himno 1",
-        hymn_slot_2: "Himno 2",
-        hymn_slot_3: "Himno 3",
-        hymn_slot_4: "Medio",
-        hymn_slot_5: "Final",
-        hymns_saved_toast: "Himnos actualizados en OBS",
-        hymn_not_found: "No se encontró el himno {n}",
-        hymn_invalid: "Número de himno inválido: {n}",
-        obs_not_connected: "No se pudo conectar a OBS: {err}",
-        announcements_speaker_label: "Persona encargada de avisos",
-        announcements_speaker_placeholder: "Ingresa el nombre...",
-        sermonette_title_label: "Título del sermoncillo / mensaje",
-        sermonette_title_placeholder: "Tema del sermoncillo...",
-        sermonette_speaker_label: "Orador del sermoncillo",
-        sermonette_speaker_placeholder: "Nombre del orador...",
-        sermon_title_label: "Título del sermón principal",
-        sermon_title_placeholder: "Tema del sermón...",
-        sermon_speaker_label: "Predicador / Orador",
-        sermon_speaker_placeholder: "Nombre del predicador...",
-        clear_btn: "Limpiar",
-        save_btn: "Guardar en OBS",
-        saved_toast: "Archivos guardados en OBS",
-        error_toast: "Error al guardar archivos",
-        settings_btn: "Ajustes",
-        settings_title: "Configuración",
-        language_label: "Idioma",
-        output_folder_label: "Carpeta de salida OBS",
-        browse_btn: "Examinar...",
-        reset_btn: "Restablecer",
-        close_btn: "Listo"
-    })
 
     title: tr("title")
     color: "#09090b"
