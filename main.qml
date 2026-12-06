@@ -235,11 +235,14 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
+            Layout.preferredHeight: comp.spellcheckEnabled ? 18 : 0
             spacing: 7
-            visible: comp.spellingIssue !== null
+            visible: comp.spellcheckEnabled
+            enabled: comp.spellingIssue !== null
 
             Label {
                 Layout.fillWidth: true
+                visible: comp.spellingIssue !== null
                 text: root.ctrl && root.ctrl.language === "en"
                         ? "Did you mean “" + (comp.spellingIssue ? comp.spellingIssue.suggestion : "") + "”?"
                         : "¿Quisiste decir «" + (comp.spellingIssue ? comp.spellingIssue.suggestion : "") + "»?"
@@ -249,9 +252,10 @@ ApplicationWindow {
             }
 
             ToolButton {
+                visible: comp.spellingIssue !== null
                 text: root.ctrl && root.ctrl.language === "en" ? "Use" : "Usar"
                 padding: 2
-                implicitHeight: 22
+                implicitHeight: 18
                 contentItem: Text {
                     text: parent.text
                     font: parent.font
@@ -262,9 +266,10 @@ ApplicationWindow {
             }
 
             ToolButton {
+                visible: comp.spellingIssue !== null
                 text: root.ctrl && root.ctrl.language === "en" ? "Ignore" : "Ignorar"
                 padding: 2
-                implicitHeight: 22
+                implicitHeight: 18
                 contentItem: Text {
                     text: parent.text
                     font: parent.font
@@ -275,9 +280,10 @@ ApplicationWindow {
             }
 
             ToolButton {
+                visible: comp.spellingIssue !== null
                 text: root.ctrl && root.ctrl.language === "en" ? "Remember" : "Recordar"
                 padding: 2
-                implicitHeight: 22
+                implicitHeight: 18
                 contentItem: Text {
                     text: parent.text
                     font: parent.font
