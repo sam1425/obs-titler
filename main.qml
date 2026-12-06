@@ -23,32 +23,36 @@ ApplicationWindow {
     title: tr("title")
     color: "#09090b"
 
-    property string activeTab: "sermonette" // "hymns", "sermonette", "announcements", "special_music", "sermon"
+    readonly property int tabHymns: 0
+    readonly property int tabSermonette: 1
+    readonly property int tabAnnouncements: 2
+    readonly property int tabSpecialMusic: 3
+    readonly property int tabSermon: 4
+    property int activeTab: tabSermonette
     property bool showSettings: false
 
     Component.onCompleted: focusActiveTabInput()
 
     // Only the hymns tab needs a taller window
     onActiveTabChanged: {
-        var tall = activeTab === "hymns"
+        var tall = activeTab === tabHymns
         minimumHeight = tall ? 570 : 400
         height = tall ? 590 : 440
     }
 
     function focusActiveTabInput() {
-        if (activeTab === "hymns") hymnsSpeakerInput.inputItem.forceActiveFocus();
-        else if (activeTab === "special_music") specialMusicTitleInput.inputItem.forceActiveFocus();
-        else if (activeTab === "announcements") annSpeakerInput.inputItem.forceActiveFocus();
-        else if (activeTab === "sermonette") srmTitleInput.inputItem.forceActiveFocus();
+        if (activeTab === tabHymns) hymnsSpeakerInput.inputItem.forceActiveFocus();
+        else if (activeTab === tabSpecialMusic) specialMusicTitleInput.inputItem.forceActiveFocus();
+        else if (activeTab === tabAnnouncements) annSpeakerInput.inputItem.forceActiveFocus();
+        else if (activeTab === tabSermonette) srmTitleInput.inputItem.forceActiveFocus();
         else mainTitleInput.inputItem.forceActiveFocus();
     }
 
-    readonly property var tabOrder: ["hymns", "sermonette", "announcements", "special_music", "sermon"]
+    readonly property var tabNames: ["hymns", "sermonette", "announcements", "special_music", "sermon"]
+    readonly property int tabCount: tabNames.length
 
     function navigateTab(direction) {
-        var idx = tabOrder.indexOf(activeTab);
-        var next = (idx + direction + tabOrder.length) % tabOrder.length;
-        activeTab = tabOrder[next];
+        activeTab = (activeTab + direction + tabCount) % tabCount;
         focusActiveTabInput();
     }
 
@@ -580,11 +584,11 @@ ApplicationWindow {
 
                     Repeater {
                         model: [
-                            { id: "hymns",         labelKey: "tab_hymns" },
-                            { id: "sermonette",    labelKey: "tab_sermonette" },
-                            { id: "announcements", labelKey: "tab_announcements" },
-                            { id: "special_music", labelKey: "tab_special_music" },
-                            { id: "sermon",        labelKey: "tab_sermon" }
+                            { id: root.tabHymns, labelKey: "tab_hymns" },
+                            { id: root.tabSermonette, labelKey: "tab_sermonette" },
+                            { id: root.tabAnnouncements, labelKey: "tab_announcements" },
+                            { id: root.tabSpecialMusic, labelKey: "tab_special_music" },
+                            { id: root.tabSermon, labelKey: "tab_sermon" }
                         ]
 
                         Rectangle {
@@ -623,13 +627,13 @@ ApplicationWindow {
             // Form Panels (DRY instances of FormInput)
             Item {
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.activeTab === "hymns" ? 320 : 160
+                Layout.preferredHeight: root.activeTab === root.tabHymns ? 320 : 160
 
                 // 1. Hymns: director + five hymn numbers
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 10
-                    visible: root.activeTab === "hymns"
+                    visible: root.activeTab === root.tabHymns
 
                     FormInput {
                         id: hymnsSpeakerInput
@@ -687,7 +691,7 @@ ApplicationWindow {
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 14
-                    visible: root.activeTab === "announcements"
+                    visible: root.activeTab === root.tabAnnouncements
 
                     FormInput {
                         id: annSpeakerInput
@@ -701,7 +705,7 @@ ApplicationWindow {
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 12
-                    visible: root.activeTab === "special_music"
+                    visible: root.activeTab === root.tabSpecialMusic
 
                     FormInput {
                         id: specialMusicTitleInput
@@ -723,7 +727,7 @@ ApplicationWindow {
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 12
-                    visible: root.activeTab === "sermonette"
+                    visible: root.activeTab === root.tabSermonette
 
                     FormInput {
                         id: srmTitleInput
@@ -745,7 +749,7 @@ ApplicationWindow {
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 12
-                    visible: root.activeTab === "sermon"
+                    visible: root.activeTab === root.tabSermon
 
                     FormInput {
                         id: mainTitleInput
@@ -783,19 +787,19 @@ ApplicationWindow {
                     activeFocusOnTab: true
 
                     function triggerClear() {
-                        if (root.activeTab === "hymns") {
+                        if (root.activeTab === root.tabHymns) {
                             hymnsSpeakerInput.text = "";
                             hymn1Input.text = "";
                             hymn2Input.text = "";
                             hymn3Input.text = "";
                             hymn4Input.text = "";
                             hymn5Input.text = "";
-                        } else if (root.activeTab === "announcements") {
+                        } else if (root.activeTab === root.tabAnnouncements) {
                             annSpeakerInput.text = "";
-                        } else if (root.activeTab === "special_music") {
+                        } else if (root.activeTab === root.tabSpecialMusic) {
                             specialMusicTitleInput.text = "";
                             specialMusicPerformerInput.text = "";
-                        } else if (root.activeTab === "sermonette") {
+                        } else if (root.activeTab === root.tabSermonette) {
                             srmTitleInput.text = "";
                             srmSpeakerInput.text = "";
                         } else {
@@ -847,7 +851,7 @@ ApplicationWindow {
                             srmSpeakerInput.text,
                             mainTitleInput.text,
                             mainSpeakerInput.text,
-                            root.activeTab
+                            root.tabNames[root.activeTab]
                         ) : true;
 
                         if (!success) {
@@ -855,7 +859,7 @@ ApplicationWindow {
                             return;
                         }
 
-                        if (root.activeTab === "hymns" && root.ctrl) {
+                        if (root.activeTab === root.tabHymns && root.ctrl) {
                             var error = root.ctrl.saveHymns(
                                 hymn1Input.text,
                                 hymn2Input.text,
