@@ -23,6 +23,7 @@ Type the sermon title and speaker, hit **Guardar en OBS / Save to OBS** (or pres
 * `sermon_title.txt` — Current title
 * `sermon_speaker.txt` — Speaker / host name
 * `sermon_combined.txt` — Both fields combined
+* `special_music_title.txt`, `special_music_performer.txt`, and `special_music_combined.txt` — Special music details
 
 OBS reads directly from these files. Whenever you save, OBS updates the graphics live on stream without any scene switching.
 

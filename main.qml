@@ -23,7 +23,7 @@ ApplicationWindow {
     title: tr("title")
     color: "#09090b"
 
-    property string activeTab: "sermonette" // "hymns", "announcements", "sermonette", "sermon"
+    property string activeTab: "sermonette" // "hymns", "special_music", "announcements", "sermonette", "sermon"
     property bool showSettings: false
 
     Component.onCompleted: focusActiveTabInput()
@@ -37,12 +37,13 @@ ApplicationWindow {
 
     function focusActiveTabInput() {
         if (activeTab === "hymns") hymnsSpeakerInput.inputItem.forceActiveFocus();
+        else if (activeTab === "special_music") specialMusicTitleInput.inputItem.forceActiveFocus();
         else if (activeTab === "announcements") annSpeakerInput.inputItem.forceActiveFocus();
         else if (activeTab === "sermonette") srmTitleInput.inputItem.forceActiveFocus();
         else mainTitleInput.inputItem.forceActiveFocus();
     }
 
-    readonly property var tabOrder: ["hymns", "announcements", "sermonette", "sermon"]
+    readonly property var tabOrder: ["hymns", "special_music", "announcements", "sermonette", "sermon"]
 
     function navigateTab(direction) {
         var idx = tabOrder.indexOf(activeTab);
@@ -564,7 +565,7 @@ ApplicationWindow {
                 }
             }
 
-            // Segmented Service Switcher (Avisos | Sermoncillo | Sermón)
+            // Service sections
             Rectangle {
                 Layout.fillWidth: true
                 height: 36
@@ -580,6 +581,7 @@ ApplicationWindow {
                     Repeater {
                         model: [
                             { id: "hymns",         labelKey: "tab_hymns" },
+                            { id: "special_music", labelKey: "tab_special_music" },
                             { id: "announcements", labelKey: "tab_announcements" },
                             { id: "sermonette",    labelKey: "tab_sermonette" },
                             { id: "sermon",        labelKey: "tab_sermon" }
@@ -595,11 +597,14 @@ ApplicationWindow {
 
                             Text {
                                 anchors.centerIn: parent
+                                width: parent.width - 6
                                 text: root.tr(modelData.labelKey)
                                 color: root.activeTab === modelData.id ? "#fafafa" : "#71717a"
                                 font.pixelSize: 12
                                 font.weight: root.activeTab === modelData.id ? Font.DemiBold : Font.Normal
                                 font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
                             }
 
                             MouseArea {
@@ -692,6 +697,28 @@ ApplicationWindow {
                     }
                 }
 
+                // Optional service section. It stays available; leave both fields blank when unused.
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 12
+                    visible: root.activeTab === "special_music"
+
+                    FormInput {
+                        id: specialMusicTitleInput
+                        labelText: root.tr("special_music_title_label")
+                        placeholderText: root.tr("special_music_title_placeholder")
+                        spellcheckEnabled: true
+                        onAccepted: specialMusicPerformerInput.inputItem.forceActiveFocus()
+                    }
+
+                    FormInput {
+                        id: specialMusicPerformerInput
+                        labelText: root.tr("special_music_performer_label")
+                        placeholderText: root.tr("special_music_performer_placeholder")
+                        onAccepted: saveBtn.triggerSave()
+                    }
+                }
+
                 // 2. Sermoncillo / Short Message: title & speaker
                 ColumnLayout {
                     anchors.fill: parent
@@ -765,6 +792,9 @@ ApplicationWindow {
                             hymn5Input.text = "";
                         } else if (root.activeTab === "announcements") {
                             annSpeakerInput.text = "";
+                        } else if (root.activeTab === "special_music") {
+                            specialMusicTitleInput.text = "";
+                            specialMusicPerformerInput.text = "";
                         } else if (root.activeTab === "sermonette") {
                             srmTitleInput.text = "";
                             srmSpeakerInput.text = "";
@@ -811,6 +841,8 @@ ApplicationWindow {
                         var success = root.ctrl ? root.ctrl.saveAll(
                             hymnsSpeakerInput.text,
                             annSpeakerInput.text,
+                            specialMusicTitleInput.text,
+                            specialMusicPerformerInput.text,
                             srmTitleInput.text,
                             srmSpeakerInput.text,
                             mainTitleInput.text,

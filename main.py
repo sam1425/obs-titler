@@ -453,8 +453,9 @@ class AppController(QObject):
         parts = [p.strip() for p in (title, speaker) if p.strip()]
         return "\n".join(parts)
 
-    @Slot(str, str, str, str, str, str, str, result=bool)
-    def saveAll(self, hymns_speaker, ann_speaker, srm_title, srm_speaker, main_title, main_speaker, active_tab="sermon"):
+    @Slot(str, str, str, str, str, str, str, str, str, result=bool)
+    def saveAll(self, hymns_speaker, ann_speaker, special_music_title, special_music_performer,
+                srm_title, srm_speaker, main_title, main_speaker, active_tab="sermon"):
         """
         Saves all service sections to dedicated files, plus dynamic current files.
         """
@@ -464,6 +465,8 @@ class AppController(QObject):
 
             hymns_spk = hymns_speaker.strip()
             ann_spk = ann_speaker.strip()
+            special_ttl = special_music_title.strip()
+            special_performer = special_music_performer.strip()
             srm_ttl = srm_title.strip()
             srm_spk = srm_speaker.strip()
             main_ttl = main_title.strip()
@@ -474,6 +477,10 @@ class AppController(QObject):
                 "hymns_speaker.txt": hymns_spk,
                 # Announcements
                 "announcements_speaker.txt": ann_spk,
+                # Special Music
+                "special_music_title.txt": special_ttl,
+                "special_music_performer.txt": special_performer,
+                "special_music_combined.txt": self._combine(special_ttl, special_performer),
                 # Sermoncillo / Short Message
                 "sermonette_title.txt": srm_ttl,
                 "sermonette_speaker.txt": srm_spk,
@@ -487,6 +494,7 @@ class AppController(QObject):
             # Dynamic "current" overlay files based on active tab
             current = {
                 "hymns": ("", hymns_spk),
+                "special_music": (special_ttl, special_performer),
                 "announcements": ("", ann_spk),
                 "sermonette": (srm_ttl, srm_spk),
             }
