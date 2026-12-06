@@ -2,53 +2,25 @@
 
 Uses Hunspell dictionaries (the same engine and word lists as Chrome, Firefox
 and LibreOffice) through spylls, a pure-Python Hunspell port. Hunspell knows
-every conjugation and plural, so words like "controlar" are recognised.
+every conjugation and plural, and ranks its own suggestions.
 
 Falls back to pyspellchecker's frequency list when no Hunspell dictionary
 is available.
 """
 
 import re
-import unicodedata
 from itertools import islice
 from pathlib import Path
 
 _WORDS = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*", re.UNICODE)
+
+MAX_SUGGESTIONS = 3
 
 # Dictionary files to try, in order, for each app language.
 DICTIONARY_NAMES = {
     "es": ("es_CO", "es_ES", "es"),
     "en": ("en_US", "en_GB", "en"),
 }
-
-
-def _plain(word):
-    """Lowercase without accents: 'Canción' -> 'cancion'."""
-    decomposed = unicodedata.normalize("NFD", word.casefold())
-    return "".join(c for c in decomposed if not unicodedata.combining(c))
-
-
-def _distance(a, b):
-    """Typing distance: insert, delete, replace or swap two neighbours = 1 each."""
-    rows = [list(range(len(b) + 1))]
-    for i in range(1, len(a) + 1):
-        row = [i] + [0] * len(b)
-        for j in range(1, len(b) + 1):
-            cost = a[i - 1] != b[j - 1]
-            row[j] = min(rows[-1][j] + 1, row[j - 1] + 1, rows[-1][j - 1] + cost)
-            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
-                row[j] = min(row[j], rows[-2][j - 2] + 1)
-        rows.append(row)
-    return rows[-1][-1]
-
-
-def _load_frequencies(language):
-    """Word counts from pyspellchecker, used only to rank suggestions."""
-    try:
-        from spellchecker import SpellChecker
-        return SpellChecker(language=language, distance=1).word_frequency
-    except Exception:
-        return None
 
 
 def _load_hunspell(language, folders):
@@ -78,7 +50,6 @@ class TitleSpellchecker:
         self._custom = {w.strip().casefold() for w in custom_words if w.strip()}
         self._hunspell = _load_hunspell(language, dictionary_folders)
         self._spell = None
-        self._frequencies = _load_frequencies(language) if self._hunspell is not None else None
         if self._hunspell is None:
             from spellchecker import SpellChecker
             print(f"No Hunspell dictionary for '{language}'; using pyspellchecker")
@@ -98,54 +69,36 @@ class TitleSpellchecker:
             return suggestion[:1].upper() + suggestion[1:]
         return suggestion
 
-    def _suggestion_for(self, word):
-        """Return a correction, or None if the word is fine."""
+    def _suggestions_for(self, word):
+        """Return the library's top suggestions, or None if the word is fine."""
         if word.casefold() in self._custom:
             return None
         if self._hunspell is not None:
             # Hunspell handles capitalised and all-caps forms itself.
             if self._hunspell.lookup(word) or self._hunspell.lookup(word.lower()):
                 return None
-            candidates = list(islice(self._hunspell.suggest(word), 8))
-            return self._best(word, candidates) or ""  # "" = misspelled, no suggestion
+            return list(islice(self._hunspell.suggest(word), MAX_SUGGESTIONS))
         normalized = word.lower()
         if self._spell.word_frequency[normalized]:
             return None
-        return self._spell.correction(normalized) or ""
-
-    def _best(self, word, candidates):
-        """Pick the suggestion a person most likely meant.
-
-        1. Same letters, only accents differ (cancion -> canción)
-        2. Fewest typing mistakes away
-        3. Most common word
-        4. Hunspell's own order
-        """
-        plain = _plain(word)
-        candidates = [c for c in candidates if " " not in c and "-" not in c] or candidates
-
-        def rank(item):
-            index, candidate = item
-            other = _plain(candidate)
-            frequency = self._frequencies[candidate.lower()] if self._frequencies else 0
-            return (other != plain, _distance(plain, other), -frequency, index)
-
-        return min(enumerate(candidates), key=rank)[1] if candidates else None
+        correction = self._spell.correction(normalized)
+        return [correction] if correction and correction != normalized else []
 
     def check(self, text):
         issues = []
         for match in _WORDS.finditer(text):
             word = match.group(0)
             if word not in self._cache:
-                self._cache[word] = self._suggestion_for(word)
-            suggestion = self._cache[word]
-            if not suggestion or suggestion.casefold() == word.casefold():
+                self._cache[word] = self._suggestions_for(word)
+            suggestions = self._cache[word]
+            if suggestions is None:
                 continue
+            suggestions = [self._match_case(word, s) for s in suggestions]
             issues.append({
                 "start": match.start(),
                 "length": len(word),
                 "word": word,
-                "suggestion": self._match_case(word, suggestion),
+                "suggestions": suggestions,
             })
         return issues
 

@@ -163,12 +163,12 @@ ApplicationWindow {
             root.ctrl.checkSermonTitle(inp.text, activeSpellcheckRequestId)
         }
 
-        function replaceSpelling() {
-            if (!spellingIssue) return
+        function replaceSpelling(suggestion) {
+            if (!spellingIssue || !suggestion) return
             var issue = spellingIssue
-            inp.text = inp.text.slice(0, issue.start) + issue.suggestion
+            inp.text = inp.text.slice(0, issue.start) + suggestion
                     + inp.text.slice(issue.start + issue.length)
-            inp.cursorPosition = issue.start + issue.suggestion.length
+            inp.cursorPosition = issue.start + suggestion.length
             spellcheckTimer.stop()
             refreshSpelling()
             inp.forceActiveFocus()
@@ -329,12 +329,20 @@ ApplicationWindow {
                 contentItem: Row {
                     spacing: 2
 
-                    SpellAction {
-                        primary: true
-                        text: comp.spellingIssue ? comp.spellingIssue.suggestion : ""
-                        onClicked: comp.replaceSpelling()
+                    // Hunspell's suggestions, best first
+                    Repeater {
+                        model: comp.spellingIssue ? comp.spellingIssue.suggestions : []
+                        SpellAction {
+                            primary: true
+                            text: modelData
+                            onClicked: comp.replaceSpelling(modelData)
+                        }
                     }
-                    Rectangle { width: 1; height: 18; color: "#3f3f46"; anchors.verticalCenter: parent.verticalCenter }
+                    Rectangle {
+                        visible: comp.spellingIssue !== null && comp.spellingIssue.suggestions.length > 0
+                        width: 1; height: 18; color: "#3f3f46"
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
                     SpellAction {
                         text: root.tr("spell_ignore")
                         onClicked: comp.ignoreSpelling()
