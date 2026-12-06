@@ -24,6 +24,7 @@ except ImportError:
     raise SystemExit("Error: obsws-python required. Run: uv add obsws-python")
 
 from hymn_search import HymnSearch
+from title_spellcheck import TitleSpellchecker
 from translations import TRANSLATIONS
 
 
@@ -98,8 +99,44 @@ class AppController(QObject):
         self._hymn_index_mtime = None
         self._search = None
         self._search_source = None
+        self._title_spellchecker = None
         self._hymn_index()  # warm the cache so the first keystroke is instant
         self._search_engine()
+
+    def _get_title_spellchecker(self):
+        if self._title_spellchecker is None:
+            raw_words = self._settings.value("title_spellcheck_words", "[]")
+            try:
+                words = raw_words if isinstance(raw_words, list) else json.loads(raw_words)
+            except (TypeError, ValueError):
+                words = []
+            if not isinstance(words, list):
+                words = []
+            self._title_spellchecker = TitleSpellchecker(
+                word for word in words if isinstance(word, str)
+            )
+        return self._title_spellchecker
+
+    @Slot(str, result="QVariantList")
+    def checkSermonTitle(self, title):
+        return self._get_title_spellchecker().check(title)
+
+    @Slot(str, result=str)
+    def rememberTitleWord(self, word):
+        cleaned = self._get_title_spellchecker().add_word(word)
+        if cleaned:
+            raw_words = self._settings.value("title_spellcheck_words", "[]")
+            try:
+                words = raw_words if isinstance(raw_words, list) else json.loads(raw_words)
+            except (TypeError, ValueError):
+                words = []
+            if not isinstance(words, list):
+                words = []
+            normalized = {item.casefold() for item in words if isinstance(item, str)}
+            if cleaned.casefold() not in normalized:
+                words.append(cleaned)
+                self._settings.setValue("title_spellcheck_words", json.dumps(words, ensure_ascii=False))
+        return cleaned
 
     def _load_saved_hymns(self):
         raw = self._settings.value("hymns", "")
