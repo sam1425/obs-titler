@@ -1270,8 +1270,8 @@ ApplicationWindow {
                     Label {
                         text: root.tr("output_folder_label")
                         font.pixelSize: 12
-                        font.weight: Font.Medium
-                        color: "#a1a1aa"
+                        font.weight: Font.DemiBold
+                        color: "#fafafa"
                     }
 
                     Rectangle {
@@ -1348,6 +1348,99 @@ ApplicationWindow {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: if (root.ctrl) root.ctrl.resetDirectory()
+                            }
+                        }
+                    }
+                }
+
+                // Hymns Folder Section: where the hymn videos are, with a count to confirm the right folder
+                ColumnLayout {
+                    id: hymnsFolderSection
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    property int found: 0
+
+                    function refresh() {
+                        found = root.ctrl ? root.ctrl.hymnCount() : 0
+                    }
+
+                    Component.onCompleted: refresh()
+
+                    Connections {
+                        target: root
+                        function onShowSettingsChanged() { if (root.showSettings) hymnsFolderSection.refresh() }
+                    }
+
+                    Connections {
+                        target: root.ctrl
+                        function onHymnsDirectoryChanged() { hymnsFolderSection.refresh() }
+                    }
+
+                    Label {
+                        text: root.tr("hymns_folder_label")
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: "#fafafa"
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 38
+                        radius: 7
+                        color: "#18181b"
+                        border.color: "#27272a"
+                        border.width: 1
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+
+                            Text {
+                                text: (root.ctrl && root.ctrl.hymnsDirectory) ? root.ctrl.hymnsDirectory : ""
+                                color: "#d4d4d8"
+                                font.pixelSize: 11
+                                elide: Text.ElideMiddle
+                                Layout.fillWidth: true
+                            }
+
+                            // Hymn count at the right edge of the box
+                            Text {
+                                text: root.tr("hymns_found").replace("{n}", hymnsFolderSection.found)
+                                color: hymnsFolderSection.found > 0 ? "#4ade80" : "#ef4444"
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            height: 32
+                            radius: 6
+                            color: hymnsBrowseMouse.containsPress ? "#27272a" : (hymnsBrowseMouse.containsMouse ? "#202024" : "#18181b")
+                            border.color: "#27272a"
+                            border.width: 1
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: root.tr("browse_btn")
+                                color: "#d4d4d8"
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+
+                            MouseArea {
+                                id: hymnsBrowseMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: if (root.ctrl) root.ctrl.selectHymnsDirectory()
                             }
                         }
                     }
@@ -1439,14 +1532,14 @@ ApplicationWindow {
                         }
                     }
 
-                    // Test button with its result beside it
+                    // Test button: the result shows on the button itself
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        spacing: 8
 
                         Rectangle {
-                            Layout.preferredWidth: 140
-                            Layout.preferredHeight: 32
+                            Layout.fillWidth: true
+                            height: 32
                             radius: 6
                             color: testMouse.containsPress ? "#27272a" : (testMouse.containsMouse ? "#202024" : "#18181b")
                             border.color: "#27272a"
@@ -1454,10 +1547,15 @@ ApplicationWindow {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: root.tr(obsSection.testing ? "obs_testing" : "obs_test")
-                                color: "#d4d4d8"
+                                width: parent.width - 16
+                                horizontalAlignment: Text.AlignHCenter
+                                text: obsSection.testing ? root.tr("obs_testing")
+                                      : (obsSection.status !== "" ? obsSection.status : root.tr("obs_test"))
+                                color: (obsSection.testing || obsSection.status === "") ? "#d4d4d8"
+                                       : (obsSection.statusOk ? "#4ade80" : "#ef4444")
                                 font.pixelSize: 11
                                 font.weight: Font.Medium
+                                elide: Text.ElideRight
                             }
 
                             MouseArea {
@@ -1473,15 +1571,6 @@ ApplicationWindow {
                                     root.ctrl.testObsConnection(obsHostInput.text, obsPortInput.text, obsPasswordInput.text)
                                 }
                             }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            visible: text !== ""
-                            text: obsSection.status
-                            color: obsSection.statusOk ? "#4ade80" : "#ef4444"
-                            font.pixelSize: 11
-                            wrapMode: Text.Wrap
                         }
                     }
                 }

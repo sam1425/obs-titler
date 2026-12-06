@@ -4,7 +4,6 @@ import re
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 from pathlib import Path
 
 # Suppress harmless internal QtSvg buffer warnings when loading Linux system icons
@@ -46,14 +45,8 @@ OBS_HOST = os.environ.get("OBS_WS_HOST", "127.0.0.1")
 OBS_PORT = int(os.environ.get("OBS_WS_PORT", "4455"))
 OBS_PASSWORD = os.environ.get("OBS_WS_PASSWORD", "")
 
-# Scene ↔ OBS media-source mapping from the "Main" scene collection.
-HYMN_SLOTS = (
-    ("Hymn1", "Media"),
-    ("Hymn2", "Media 2"),
-    ("Hymn3", "Media 3"),
-    ("HymnMiddle", "Media 4"),
-    ("HymnEnd", "Media 5"),
-)
+# OBS media source that plays each of the five hymn slots, in order.
+HYMN_SOURCES = ("Media", "Media 2", "Media 3", "Media 4", "Media 5")
 
 DEFAULT_HYMN_DIR = Path(
     os.environ.get("OBS_HYMNS_DIR", str(Path.home() / "Videos" / "hymns"))
@@ -82,6 +75,7 @@ TEXT_OUTPUTS = (
 class AppController(QObject):
     languageChanged = Signal(str)
     directoryChanged = Signal(str)
+    hymnsDirectoryChanged = Signal()
     stringsChanged = Signal()
     hymnsChanged = Signal()
     obsConfigChanged = Signal()
@@ -420,6 +414,27 @@ class AppController(QObject):
         Path(self._target_dir).mkdir(parents=True, exist_ok=True)
         self.directoryChanged.emit(self._target_dir)
 
+    # --- Hymns Folder ---
+    @Property(str, notify=hymnsDirectoryChanged)
+    def hymnsDirectory(self):
+        return str(self._hymn_dir)
+
+    @Slot(result=int)
+    def hymnCount(self):
+        """How many hymns (1–191) the hymns folder holds."""
+        return len(self._search_engine().titles)
+
+    @Slot()
+    def selectHymnsDirectory(self):
+        title = "Seleccionar carpeta de himnos" if self._language == "es" else "Select Hymns Folder"
+        selected = QFileDialog.getExistingDirectory(None, title, str(self._hymn_dir))
+        if selected:
+            self._hymn_dir = Path(selected).resolve()
+            self._settings.setValue("hymns_dir", str(self._hymn_dir))
+            self._hymn_index_cache = None  # force a fresh scan of the new folder
+            self._hymn_index_mtime = None
+            self.hymnsDirectoryChanged.emit()
+
     # --- Hymn Selection ---
     def _tr(self, key: str) -> str:
         return TRANSLATIONS.get(self._language, TRANSLATIONS["es"]).get(key, key)
@@ -477,26 +492,6 @@ class AppController(QObject):
     def searchHymns(self, query):
         return self._search_engine().search(query)
 
-    def _write_hymns_json(self, resolved):
-        try:
-            folder = Path(self._target_dir)
-            folder.mkdir(parents=True, exist_ok=True)
-            payload = {
-                "updated": datetime.now().isoformat(timespec="seconds"),
-                "hymns": [
-                    {
-                        "slot": index + 1,
-                        "scene": scene,
-                        "source": source,
-                        "file": str(path) if path is not None else "",
-                    }
-                    for index, (scene, source, path) in enumerate(resolved)
-                ],
-            }
-            self._write_text(folder / "hymns.json", json.dumps(payload, ensure_ascii=False, indent=2))
-        except OSError as err:
-            print(f"Error saving hymns.json: {err}")
-
     @Slot(str, str, str, str, str, result=str)
     def saveHymns(self, first, second, third, middle, final):
         """Resolve five hymn numbers and push them to the OBS media sources.
@@ -518,26 +513,19 @@ class AppController(QObject):
             numbers.append(number)
 
         index = self._hymn_index()
-        resolved = []
-        for (scene, source), number in zip(HYMN_SLOTS, numbers):
+        updates = []  # (OBS source, video path) for every filled slot
+        for source, number in zip(HYMN_SOURCES, numbers):
             if number == 0:
-                resolved.append((scene, source, None))
                 continue
             name = index.get(number)
             if name is None:
                 return self._tr("hymn_not_found").replace("{n}", str(number))
-            resolved.append((scene, source, self._hymn_dir / name))
+            updates.append((source, str(self._hymn_dir / name)))
 
         self._hymns = numbers
         self._settings.setValue("hymns", json.dumps(numbers))
         self.hymnsChanged.emit()
-        self._write_hymns_json(resolved)
 
-        updates = [
-            (source, str(path))
-            for (_scene, source, path) in resolved
-            if path is not None
-        ]
         if not updates:
             return ""
 
@@ -672,6 +660,8 @@ def main():
     app = QApplication(sys.argv)
     app.setOrganizationName("ChurchMedia")
     app.setApplicationName("ObsTitler")
+    # Settings go in a plain, readable .ini file instead of the Windows registry
+    QSettings.setDefaultFormat(QSettings.IniFormat)
 
     engine = QQmlApplicationEngine()
     controller = AppController()
