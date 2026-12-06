@@ -84,83 +84,43 @@ ApplicationWindow {
         }
     }
 
-    // Dropdown for picking an OBS text source; the first entry means "none"
-    component SourcePicker: ComboBox {
+    // Button showing the OBS source chosen for one output; the list itself is shared (see textSection)
+    component SourcePicker: Rectangle {
         id: pc
         property string outputKey: ""
-        property var names: []
         readonly property string saved: (root.ctrl && root.ctrl.textSources[outputKey]) || ""
-
-        // "" (none), the saved name if OBS didn't list it, then OBS's text sources
-        model: {
-            var items = [""]
-            if (saved && names.indexOf(saved) < 0) items.push(saved)
-            return items.concat(names)
-        }
-        function sync() { currentIndex = Math.max(0, model.indexOf(saved)) }
-        onModelChanged: sync()
-        Component.onCompleted: sync()
-        onActivated: (index) => { if (root.ctrl) root.ctrl.setTextSource(outputKey, model[index]) }
+        signal clicked()
 
         implicitHeight: 32
-        font.pixelSize: 12
+        radius: 6
+        color: "#18181b"
+        border.color: pickerMouse.containsMouse ? "#52525b" : "#27272a"
+        border.width: 1
 
-        background: Rectangle {
-            radius: 6
-            color: "#18181b"
-            border.color: pc.activeFocus ? "#52525b" : "#27272a"
-            border.width: 1
-        }
-        contentItem: Text {
-            leftPadding: 10
-            rightPadding: 26
-            text: pc.currentIndex > 0 ? pc.displayText : root.tr("text_none")
-            color: pc.currentIndex > 0 ? "#fafafa" : "#71717a"
-            font: pc.font
-            elide: Text.ElideRight
+        Text {
+            anchors.fill: parent
+            anchors.leftMargin: 10
+            anchors.rightMargin: 26
             verticalAlignment: Text.AlignVCenter
+            text: pc.saved || root.tr("text_none")
+            color: pc.saved ? "#fafafa" : "#71717a"
+            font.pixelSize: 12
+            elide: Text.ElideRight
         }
-        indicator: Text {
-            x: pc.width - width - 10
+        Text {
+            anchors.right: parent.right
+            anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             text: "▾"
             color: "#71717a"
             font.pixelSize: 11
         }
-        delegate: ItemDelegate {
-            id: del
-            width: pc.width - 8
-            height: 30
-            highlighted: pc.highlightedIndex === index
-            contentItem: Text {
-                text: index === 0 ? root.tr("text_none") : modelData
-                color: index === 0 ? "#71717a" : "#fafafa"
-                font.pixelSize: 12
-                elide: Text.ElideRight
-                verticalAlignment: Text.AlignVCenter
-            }
-            background: Rectangle {
-                radius: 6
-                color: del.highlighted ? "#1e293b" : "transparent"
-            }
-        }
-        popup: Popup {
-            y: pc.height + 2
-            width: pc.width
-            implicitHeight: Math.min(contentItem.implicitHeight, 190) + 8
-            padding: 4
-            contentItem: ListView {
-                clip: true
-                implicitHeight: contentHeight
-                model: pc.popup.visible ? pc.delegateModel : null
-                currentIndex: pc.highlightedIndex
-                ScrollBar.vertical: ScrollBar {}
-            }
-            background: Rectangle {
-                radius: 8
-                color: "#18181b"
-                border.color: "#27272a"
-            }
+        MouseArea {
+            id: pickerMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: pc.clicked()
         }
     }
 
@@ -1496,8 +1456,21 @@ ApplicationWindow {
                     readonly property string mode: (root.ctrl && root.ctrl.textMode) ? root.ctrl.textMode : "files"
                     readonly property bool useObs: mode !== "files"
 
+                    property string pickerKey: ""
+                    property var pickerItems: []   // "" (none), then the OBS text sources
+
                     function refresh() {
                         if (useObs && root.ctrl) root.ctrl.refreshObsTextSources()
+                    }
+
+                    // Fill the shared list for one output and show it under its button
+                    function openPicker(button) {
+                        var items = [""]
+                        if (button.saved && obsNames.indexOf(button.saved) < 0) items.push(button.saved)
+                        pickerItems = items.concat(obsNames)
+                        pickerKey = button.outputKey
+                        picker.parent = button
+                        picker.open()
                     }
 
                     Connections {
@@ -1589,9 +1562,62 @@ ApplicationWindow {
                             }
 
                             SourcePicker {
+                                id: sourceButton
                                 Layout.fillWidth: true
                                 outputKey: modelData.key
-                                names: textSection.obsNames
+                                onClicked: textSection.openPicker(sourceButton)
+                            }
+                        }
+                    }
+
+                    // One list shared by every row; it opens under the button that was clicked
+                    Popup {
+                        id: picker
+                        y: parent ? parent.height + 2 : 0
+                        width: parent ? parent.width : 200
+                        margins: 8
+                        padding: 4
+                        closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+
+                        background: Rectangle {
+                            radius: 8
+                            color: "#18181b"
+                            border.color: "#27272a"
+                        }
+
+                        contentItem: ListView {
+                            implicitHeight: Math.min(contentHeight, 190)
+                            clip: true
+                            model: textSection.pickerItems
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar {}
+
+                            delegate: Rectangle {
+                                width: ListView.view.width
+                                height: 30
+                                radius: 6
+                                color: itemMouse.containsMouse ? "#1e293b" : "transparent"
+
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: modelData || root.tr("text_none")
+                                    color: modelData ? "#fafafa" : "#71717a"
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
+                                MouseArea {
+                                    id: itemMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (root.ctrl) root.ctrl.setTextSource(textSection.pickerKey, modelData)
+                                        picker.close()
+                                    }
+                                }
                             }
                         }
                     }
