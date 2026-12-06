@@ -3,8 +3,10 @@ set -e
 
 cd "$(dirname "$0")"
 
+uv sync --locked --dev
+
 echo "Building optimized Linux binary..."
-uv run pyinstaller \
+uv run --locked pyinstaller \
   --noconsole \
   --onefile \
   --name "obs-titler" \

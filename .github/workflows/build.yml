@@ -2,17 +2,23 @@ name: Build and Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag (e.g. v0.0.3)'
-        required: true
-        default: 'v0.0.3'
+        description: Optional existing v* tag to build and publish
+        required: false
+        type: string
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -23,99 +29,106 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            data_sep: ";"
-            ext: ".exe"
+            data_sep: ';'
           - os: ubuntu-latest
-            data_sep: ":"
-            ext: ""
+            data_sep: ':'
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name != '' && inputs.tag_name || github.ref }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          enable-cache: false
+          enable-cache: true
 
       - name: Set up Python
         run: uv python install 3.12
 
-      - name: Install dependencies (Essentials only)
-        run: |
-          uv sync
-          uv add --dev pyinstaller
+      - name: Install application and build dependencies
+        run: uv sync --locked --python 3.12 --dev
 
-      - name: Build Fast Instant-Launch Directory (--onedir)
-        run: |
-          uv run pyinstaller --noconsole --onedir --name "obs-titler" --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtPdf --exclude-module PySide6.QtQuick3D --add-data "main.qml${{ matrix.data_sep }}." main.py
+      - name: Build fast-launch application
+        run: >-
+          uv run --locked --python 3.12 pyinstaller --noconfirm --clean --noconsole --onedir
+          --name obs-titler
+          --exclude-module PySide6.QtWebEngineCore
+          --exclude-module PySide6.QtPdf
+          --exclude-module PySide6.QtQuick3D
+          --collect-data spellchecker
+          --add-data "main.qml${{ matrix.data_sep }}."
+          main.py
 
-      - name: Build Lightweight Portable Single File (--onefile)
-        run: |
-          uv run pyinstaller --noconsole --onefile --name "obs-titler-portable" --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtPdf --exclude-module PySide6.QtQuick3D --add-data "main.qml${{ matrix.data_sep }}." main.py
+      - name: Build portable application
+        run: >-
+          uv run --locked --python 3.12 pyinstaller --noconfirm --clean --noconsole --onefile
+          --name obs-titler-portable
+          --exclude-module PySide6.QtWebEngineCore
+          --exclude-module PySide6.QtPdf
+          --exclude-module PySide6.QtQuick3D
+          --collect-data spellchecker
+          --add-data "main.qml${{ matrix.data_sep }}."
+          main.py
 
-      - name: Package Assets (Windows)
+      - name: Package Windows downloads
         if: runner.os == 'Windows'
         shell: bash
         run: |
           mkdir -p release_assets
-          # Zip the instant-launch directory
           cd dist
           7z a ../release_assets/obs-titler-windows.zip obs-titler
           cd ..
-          # Copy portable single-file exe
           cp dist/obs-titler-portable.exe release_assets/obs-titler-windows-portable.exe
 
-      - name: Package Assets (Linux)
+      - name: Package Linux downloads
         if: runner.os == 'Linux'
         shell: bash
         run: |
           mkdir -p release_assets
-          # Tar the instant-launch directory
-          cd dist
-          tar -czf ../release_assets/obs-titler-linux.tar.gz obs-titler
-          cd ..
-          # Copy portable single-file binary
+          tar -czf release_assets/obs-titler-linux.tar.gz -C dist obs-titler
           cp dist/obs-titler-portable release_assets/obs-titler-linux-portable
 
-      - name: Upload temporary build artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
         with:
           name: assets-${{ matrix.os }}
           path: release_assets/*
+          if-no-files-found: error
+          retention-days: 14
 
   publish-release:
     name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.tag_name, 'v'))
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
       - name: Download all built binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release_files
           merge-multiple: true
 
-      - name: Determine tag name
+      - name: Determine release tag
         id: tag_info
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
         run: |
-          if [ -n "${{ github.event.inputs.tag_name }}" ]; then
-            echo "tag=${{ github.event.inputs.tag_name }}" >> $GITHUB_OUTPUT
+          if [[ -n "$INPUT_TAG" ]]; then
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Create GitHub Release and Upload Binaries
-        uses: softprops/action-gh-release@v2
+      - name: Create GitHub Release and upload downloads
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag_info.outputs.tag }}
           name: Release ${{ steps.tag_info.outputs.tag }}
           draft: false
           prerelease: false
           generate_release_notes: true
-          files: |
-            release_files/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          files: release_files/*

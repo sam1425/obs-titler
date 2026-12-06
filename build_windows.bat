@@ -3,10 +3,10 @@ rem Build optimized Windows executable
 cd /d "%~dp0"
 
 echo Installing dependencies...
-uv add --dev pyinstaller
+uv sync --locked --dev
 
 echo Building fast Windows executable...
-uv run pyinstaller ^
+uv run --locked pyinstaller ^
   --noconsole ^
   --onefile ^
   --name "obs-titler" ^

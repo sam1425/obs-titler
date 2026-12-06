@@ -60,3 +60,7 @@ uv run main.py
 ```cmd
 build_windows.bat
 ```
+
+## Continuous Integration and Releases
+
+GitHub Actions builds Windows and Linux downloads for pull requests and pushes to `main`. Pushes with a `v*` tag publish a GitHub Release containing the portable and fast-launch downloads. You can also run **Build and Release** manually: leave the tag input empty to build downloadable artifacts, or enter an existing `v*` tag to rebuild and publish that release.
