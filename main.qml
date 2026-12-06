@@ -190,15 +190,21 @@ ApplicationWindow {
                     id: spellingUnderline
                     property var issue: modelData
                     property string normalizedWord: issue.word.toLocaleLowerCase()
+                    property real revealProgress: 0
                     x: 12 + prefixMetrics.advanceWidth - comp.spellingScrollOffset
                     y: inp.cursorRectangle.y + inp.cursorRectangle.height - height
-                    width: wordMetrics.advanceWidth
+                    width: wordMetrics.advanceWidth * revealProgress
                     height: 2
                     radius: 1
                     color: "#d8a657"
                     visible: comp.spellcheckEnabled
                              && comp.ignoredSpellings.indexOf(normalizedWord) < 0
                     z: 2
+
+                    Component.onCompleted: revealProgress = 1
+                    Behavior on revealProgress {
+                        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    }
 
                     TextMetrics {
                         id: prefixMetrics
@@ -233,64 +239,87 @@ ApplicationWindow {
             }
         }
 
-        RowLayout {
+        Item {
+            id: spellcheckSuggestionSlot
             Layout.fillWidth: true
-            Layout.preferredHeight: comp.spellcheckEnabled ? 18 : 0
-            spacing: 7
+            Layout.minimumHeight: comp.spellcheckEnabled ? 20 : 0
+            Layout.preferredHeight: comp.spellcheckEnabled ? 20 : 0
+            Layout.maximumHeight: comp.spellcheckEnabled ? 20 : 0
             visible: comp.spellcheckEnabled
-            enabled: comp.spellingIssue !== null
 
-            Label {
-                Layout.fillWidth: true
+            RowLayout {
+                anchors.fill: parent
+                spacing: 5
                 visible: comp.spellingIssue !== null
-                text: root.ctrl && root.ctrl.language === "en"
-                        ? "Did you mean “" + (comp.spellingIssue ? comp.spellingIssue.suggestion : "") + "”?"
-                        : "¿Quisiste decir «" + (comp.spellingIssue ? comp.spellingIssue.suggestion : "") + "»?"
-                font.pixelSize: 11
-                color: "#d8a657"
-                elide: Text.ElideRight
-            }
+                enabled: visible
 
-            ToolButton {
-                visible: comp.spellingIssue !== null
-                text: root.ctrl && root.ctrl.language === "en" ? "Use" : "Usar"
-                padding: 2
-                implicitHeight: 18
-                contentItem: Text {
-                    text: parent.text
-                    font: parent.font
+                Label {
+                    Layout.fillWidth: true
+                    text: root.ctrl && root.ctrl.language === "en"
+                            ? "Did you mean “" + (comp.spellingIssue ? comp.spellingIssue.suggestion : "") + "”?"
+                            : "¿Quisiste decir «" + (comp.spellingIssue ? comp.spellingIssue.suggestion : "") + "»?"
+                    font.pixelSize: 11
                     color: "#d8a657"
-                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
                 }
-                onClicked: comp.replaceSpelling()
-            }
 
-            ToolButton {
-                visible: comp.spellingIssue !== null
-                text: root.ctrl && root.ctrl.language === "en" ? "Ignore" : "Ignorar"
-                padding: 2
-                implicitHeight: 18
-                contentItem: Text {
-                    text: parent.text
-                    font: parent.font
-                    color: "#a1a1aa"
-                    verticalAlignment: Text.AlignVCenter
+                ToolButton {
+                    text: root.ctrl && root.ctrl.language === "en" ? "Use" : "Usar"
+                    padding: 3
+                    implicitHeight: 20
+                    background: Rectangle {
+                        radius: 5
+                        color: parent.down ? "#b8863b" : (parent.hovered ? "#e4b86f" : "#d8a657")
+                    }
+                    contentItem: Text {
+                        text: parent.text
+                        font: parent.font
+                        color: "#282828"
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    onClicked: comp.replaceSpelling()
                 }
-                onClicked: comp.ignoreSpelling()
-            }
 
-            ToolButton {
-                visible: comp.spellingIssue !== null
-                text: root.ctrl && root.ctrl.language === "en" ? "Remember" : "Recordar"
-                padding: 2
-                implicitHeight: 18
-                contentItem: Text {
-                    text: parent.text
-                    font: parent.font
-                    color: "#a1a1aa"
-                    verticalAlignment: Text.AlignVCenter
+                ToolButton {
+                    text: root.ctrl && root.ctrl.language === "en" ? "Ignore" : "Ignorar"
+                    padding: 3
+                    implicitHeight: 20
+                    background: Rectangle {
+                        radius: 5
+                        color: parent.down ? "#3a3a3a" : (parent.hovered ? "#353535" : "#252525")
+                        border.color: "#585858"
+                        border.width: 1
+                    }
+                    contentItem: Text {
+                        text: parent.text
+                        font: parent.font
+                        color: "#d0cfca"
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    onClicked: comp.ignoreSpelling()
                 }
-                onClicked: comp.rememberSpelling()
+
+                ToolButton {
+                    text: root.ctrl && root.ctrl.language === "en" ? "Remember" : "Recordar"
+                    padding: 3
+                    implicitHeight: 20
+                    background: Rectangle {
+                        radius: 5
+                        color: parent.down ? "#30382b" : (parent.hovered ? "#343d2e" : "#252c21")
+                        border.color: "#65785a"
+                        border.width: 1
+                    }
+                    contentItem: Text {
+                        text: parent.text
+                        font: parent.font
+                        color: "#a9b665"
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    onClicked: comp.rememberSpelling()
+                }
             }
         }
     }
