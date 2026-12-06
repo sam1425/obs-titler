@@ -84,6 +84,86 @@ ApplicationWindow {
         }
     }
 
+    // Dropdown for picking an OBS text source; the first entry means "none"
+    component SourcePicker: ComboBox {
+        id: pc
+        property string outputKey: ""
+        property var names: []
+        readonly property string saved: (root.ctrl && root.ctrl.textSources[outputKey]) || ""
+
+        // "" (none), the saved name if OBS didn't list it, then OBS's text sources
+        model: {
+            var items = [""]
+            if (saved && names.indexOf(saved) < 0) items.push(saved)
+            return items.concat(names)
+        }
+        function sync() { currentIndex = Math.max(0, model.indexOf(saved)) }
+        onModelChanged: sync()
+        Component.onCompleted: sync()
+        onActivated: (index) => { if (root.ctrl) root.ctrl.setTextSource(outputKey, model[index]) }
+
+        implicitHeight: 32
+        font.pixelSize: 12
+
+        background: Rectangle {
+            radius: 6
+            color: "#18181b"
+            border.color: pc.activeFocus ? "#52525b" : "#27272a"
+            border.width: 1
+        }
+        contentItem: Text {
+            leftPadding: 10
+            rightPadding: 26
+            text: pc.currentIndex > 0 ? pc.displayText : root.tr("text_none")
+            color: pc.currentIndex > 0 ? "#fafafa" : "#71717a"
+            font: pc.font
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+        }
+        indicator: Text {
+            x: pc.width - width - 10
+            anchors.verticalCenter: parent.verticalCenter
+            text: "▾"
+            color: "#71717a"
+            font.pixelSize: 11
+        }
+        delegate: ItemDelegate {
+            id: del
+            width: pc.width - 8
+            height: 30
+            highlighted: pc.highlightedIndex === index
+            contentItem: Text {
+                text: index === 0 ? root.tr("text_none") : modelData
+                color: index === 0 ? "#71717a" : "#fafafa"
+                font.pixelSize: 12
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+            background: Rectangle {
+                radius: 6
+                color: del.highlighted ? "#1e293b" : "transparent"
+            }
+        }
+        popup: Popup {
+            y: pc.height + 2
+            width: pc.width
+            implicitHeight: Math.min(contentItem.implicitHeight, 190) + 8
+            padding: 4
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: pc.popup.visible ? pc.delegateModel : null
+                currentIndex: pc.highlightedIndex
+                ScrollBar.vertical: ScrollBar {}
+            }
+            background: Rectangle {
+                radius: 8
+                color: "#18181b"
+                border.color: "#27272a"
+            }
+        }
+    }
+
     // DRY Reusable Form Input Field Component
     component FormInput: ColumnLayout {
         id: comp
@@ -968,7 +1048,7 @@ ApplicationWindow {
                     activeFocusOnTab: true
 
                     function triggerSave() {
-                        var success = root.ctrl ? root.ctrl.saveAll(
+                        var saveError = root.ctrl ? root.ctrl.saveAll(
                             hymnsSpeakerInput.text,
                             annSpeakerInput.text,
                             specialMusicTitleInput.text,
@@ -978,10 +1058,10 @@ ApplicationWindow {
                             mainTitleInput.text,
                             mainSpeakerInput.text,
                             root.tabNames[root.activeTab]
-                        ) : true;
+                        ) : "";
 
-                        if (!success) {
-                            toast.showError(root.tr("error_toast"));
+                        if (saveError !== "") {
+                            toast.showError(saveError);
                             return;
                         }
 
@@ -1187,12 +1267,13 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     spacing: 8
 
-              Label {
-    text: root.tr("output_folder_label")
-    font.pixelSize: 12
-    font.weight: Font.DemiBold   // was Font.Medium
-    color: "#fafafa"             // was "#a1a1aa"
-  }             
+                    Label {
+                        text: root.tr("output_folder_label")
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: "#a1a1aa"
+                    }
+
                     Rectangle {
                         Layout.fillWidth: true
                         height: 38
@@ -1401,6 +1482,117 @@ ApplicationWindow {
                             color: obsSection.statusOk ? "#4ade80" : "#ef4444"
                             font.pixelSize: 11
                             wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+                // Text output: files, OBS (websocket) or both. Each output is mapped to an OBS text source once.
+                ColumnLayout {
+                    id: textSection
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    property var obsNames: []
+                    readonly property string mode: (root.ctrl && root.ctrl.textMode) ? root.ctrl.textMode : "files"
+                    readonly property bool useObs: mode !== "files"
+
+                    function refresh() {
+                        if (useObs && root.ctrl) root.ctrl.refreshObsTextSources()
+                    }
+
+                    Connections {
+                        target: root
+                        function onShowSettingsChanged() { if (root.showSettings) textSection.refresh() }
+                    }
+
+                    Connections {
+                        target: root.ctrl
+                        function onObsTextSourcesLoaded(names) { textSection.obsNames = names }
+                    }
+
+                    Label {
+                        text: root.tr("text_section")
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: "#fafafa"
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 36
+                        radius: 7
+                        color: "#18181b"
+                        border.color: "#27272a"
+                        border.width: 1
+
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: 0
+
+                            Repeater {
+                                model: [
+                                    { id: "files", labelKey: "text_mode_files" },
+                                    { id: "obs", labelKey: "text_mode_obs" },
+                                    { id: "both", labelKey: "text_mode_both" }
+                                ]
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    radius: 6
+                                    color: textSection.mode === modelData.id ? "#27272a" : "transparent"
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: root.tr(modelData.labelKey)
+                                        color: textSection.mode === modelData.id ? "#fafafa" : "#71717a"
+                                        font.pixelSize: 12
+                                        font.weight: textSection.mode === modelData.id ? Font.DemiBold : Font.Normal
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (!root.ctrl) return
+                                            root.ctrl.setTextMode(modelData.id)
+                                            textSection.refresh()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: textSection.useObs
+                        text: root.tr("text_hint")
+                        color: "#71717a"
+                        font.pixelSize: 11
+                        wrapMode: Text.Wrap
+                    }
+
+                    Repeater {
+                        model: (textSection.useObs && root.ctrl) ? root.ctrl.textOutputs : []
+
+                        delegate: RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            Text {
+                                Layout.preferredWidth: 150
+                                text: root.tr(modelData.section) + " · " + root.tr(modelData.field)
+                                color: "#a1a1aa"
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+
+                            SourcePicker {
+                                Layout.fillWidth: true
+                                outputKey: modelData.key
+                                names: textSection.obsNames
+                            }
                         }
                     }
                 }

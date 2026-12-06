@@ -60,6 +60,24 @@ DEFAULT_HYMN_DIR = Path(
 )
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".m4v", ".webm", ".avi"}
 
+# Where service text goes: text files, OBS text sources over the websocket, or both.
+TEXT_MODES = ("files", "obs", "both")
+
+# Every text output as (key, section, field). The key is also its file name
+# ("sermon_title" -> sermon_title.txt) and the key of its OBS source mapping.
+TEXT_OUTPUTS = (
+    ("hymns_speaker", "tab_hymns", "field_speaker"),
+    ("announcements_speaker", "tab_announcements", "field_speaker"),
+    ("special_music_title", "tab_special_music", "field_title"),
+    ("special_music_performer", "tab_special_music", "field_performer"),
+    ("sermonette_title", "tab_sermonette", "field_title"),
+    ("sermonette_speaker", "tab_sermonette", "field_speaker"),
+    ("sermon_title", "tab_sermon", "field_title"),
+    ("sermon_speaker", "tab_sermon", "field_speaker"),
+    ("current_title", "section_current", "field_title"),
+    ("current_speaker", "section_current", "field_speaker"),
+)
+
 
 class AppController(QObject):
     languageChanged = Signal(str)
@@ -68,6 +86,9 @@ class AppController(QObject):
     hymnsChanged = Signal()
     obsConfigChanged = Signal()
     obsTestFinished = Signal(bool, str)
+    textModeChanged = Signal()
+    textSourcesChanged = Signal()
+    obsTextSourcesLoaded = Signal("QVariantList")
     sermonTitleSpellcheckFinished = Signal(int, str, str, "QVariantList")
 
     def __init__(self):
@@ -92,6 +113,11 @@ class AppController(QObject):
         self._obs_host = str(self._settings.value("obs_host", OBS_HOST))
         self._obs_port = self._parse_port(self._settings.value("obs_port", OBS_PORT)) or 4455
         self._obs_password = str(self._settings.value("obs_password", OBS_PASSWORD))
+
+        # Text output: mode and the OBS source chosen for each output
+        mode = self._settings.value("text_mode", "files")
+        self._text_mode = mode if mode in TEXT_MODES else "files"
+        self._text_sources = self._load_text_sources()
 
         # Hymn selection (1–191), persisted between services.
         saved_hymn_dir = self._settings.value("hymns_dir", "")
@@ -285,6 +311,67 @@ class AppController(QObject):
             self.obsTestFinished.emit(False, self._tr("obs_not_connected").replace("{err}", message))
         else:
             self.obsTestFinished.emit(True, self._tr("obs_connected").replace("{v}", version))
+
+    # --- Text Output (files / OBS websocket) ---
+    def _load_text_sources(self):
+        raw = self._settings.value("text_sources", "{}")
+        try:
+            data = raw if isinstance(raw, dict) else json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+        keys = {key for key, _section, _field in TEXT_OUTPUTS}
+        if not isinstance(data, dict):
+            return {}
+        return {k: v for k, v in data.items() if k in keys and isinstance(v, str) and v}
+
+    @Property(str, notify=textModeChanged)
+    def textMode(self):
+        return self._text_mode
+
+    @Slot(str)
+    def setTextMode(self, mode):
+        if mode in TEXT_MODES and mode != self._text_mode:
+            self._text_mode = mode
+            self._settings.setValue("text_mode", mode)
+            self.textModeChanged.emit()
+
+    @Property("QVariantList", constant=True)
+    def textOutputs(self):
+        return [{"key": k, "section": s, "field": f} for k, s, f in TEXT_OUTPUTS]
+
+    @Property("QVariantMap", notify=textSourcesChanged)
+    def textSources(self):
+        return dict(self._text_sources)
+
+    @Slot(str, str)
+    def setTextSource(self, key, name):
+        if name:
+            self._text_sources[key] = name
+        else:
+            self._text_sources.pop(key, None)
+        self._settings.setValue("text_sources", json.dumps(self._text_sources, ensure_ascii=False))
+        self.textSourcesChanged.emit()
+
+    @Slot()
+    def refreshObsTextSources(self):
+        """Ask OBS for its text sources in the background."""
+        threading.Thread(target=self._run_text_source_refresh, daemon=True).start()
+
+    def _run_text_source_refresh(self):
+        names = []
+        try:
+            client = self._connect_obs()
+            try:
+                # Text kinds: text_gdiplus_v2 (Windows), text_ft2_source_v2 (Linux/macOS)
+                names = sorted(
+                    item["inputName"] for item in client.get_input_list().inputs
+                    if item["inputKind"].startswith("text_")
+                )
+            finally:
+                client.disconnect()
+        except Exception as err:
+            print(f"Could not list OBS text sources: {err}")
+        self.obsTextSourcesLoaded.emit(names)
 
     # --- Hymn Properties ---
     @Property(int, notify=hymnsChanged)
@@ -492,11 +579,37 @@ class AppController(QObject):
         parts = [p.strip() for p in (title, speaker) if p.strip()]
         return "\n".join(parts)
 
-    @Slot(str, str, str, str, str, str, str, str, str, result=bool)
+    def _push_texts(self, texts):
+        """Send text to the mapped OBS text sources. Empty text leaves the source untouched."""
+        updates = [
+            (self._text_sources[key], text)
+            for key, text in texts.items()
+            if text and self._text_sources.get(key)
+        ]
+        if not updates:
+            return ""
+        try:
+            client = self._connect_obs()
+            try:
+                for source, text in updates:
+                    client.send("SetInputSettings", {
+                        "inputName": source,
+                        "inputSettings": {"text": text},
+                        "overlay": True,
+                    })
+            finally:
+                client.disconnect()
+        except Exception as err:
+            print(f"OBS text update failed: {err}")
+            return self._tr("obs_not_connected").replace("{err}", str(err))
+        return ""
+
+    @Slot(str, str, str, str, str, str, str, str, str, result=str)
     def saveAll(self, hymns_speaker, ann_speaker, special_music_title, special_music_performer,
                 srm_title, srm_speaker, main_title, main_speaker, active_tab="sermon"):
         """
-        Saves all service sections to dedicated files, plus dynamic current files.
+        Saves all service sections to text files and/or OBS, depending on the text mode.
+        Returns an empty string on success, or a human-readable error message.
         """
         try:
             folder = Path(self._target_dir)
@@ -542,13 +655,17 @@ class AppController(QObject):
             files["current_speaker.txt"] = speaker
             files["current_combined.txt"] = self._combine(title, speaker)
 
-            for filename, content in files.items():
-                self._write_text(folder / filename, content)
+            if self._text_mode in ("files", "both"):
+                for filename, content in files.items():
+                    self._write_text(folder / filename, content)
 
-            return True
+            if self._text_mode in ("obs", "both"):
+                # File names double as output keys: "sermon_title.txt" -> "sermon_title"
+                return self._push_texts({name[:-4]: text for name, text in files.items()})
+            return ""
         except Exception as err:
             print(f"Error saving service files: {err}")
-            return False
+            return self._tr("error_toast")
 
 
 def main():
