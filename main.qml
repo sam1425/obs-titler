@@ -89,7 +89,7 @@ ApplicationWindow {
         id: pc
         property string outputKey: ""
         property var names: []
-        readonly property string saved: (root.ctrl && root.ctrl.textSources[outputKey]) || ""
+        readonly property string saved: (root.ctrl && root.ctrl.sources[outputKey]) || ""
 
         // "" (none), the saved name if OBS didn't list it, then OBS's text sources
         model: {
@@ -100,7 +100,7 @@ ApplicationWindow {
         function sync() { currentIndex = Math.max(0, model.indexOf(saved)) }
         onModelChanged: sync()
         Component.onCompleted: sync()
-        onActivated: (index) => { if (root.ctrl) root.ctrl.setTextSource(outputKey, model[index]) }
+        onActivated: (index) => { if (root.ctrl) root.ctrl.setSource(outputKey, model[index]) }
 
         implicitHeight: 32
         font.pixelSize: 12
@@ -1360,6 +1360,8 @@ ApplicationWindow {
                     spacing: 8
 
                     property int found: 0
+                    property bool sourcesOpen: false   // the five OBS source rows are folded away until needed
+                    property var mediaNames: []
 
                     function refresh() {
                         found = root.ctrl ? root.ctrl.hymnCount() : 0
@@ -1369,12 +1371,18 @@ ApplicationWindow {
 
                     Connections {
                         target: root
-                        function onShowSettingsChanged() { if (root.showSettings) hymnsFolderSection.refresh() }
+                        function onShowSettingsChanged() {
+                            if (root.showSettings) {
+                                hymnsFolderSection.refresh()
+                                if (hymnsFolderSection.sourcesOpen && root.ctrl) root.ctrl.refreshObsSources()
+                            }
+                        }
                     }
 
                     Connections {
                         target: root.ctrl
                         function onHymnsDirectoryChanged() { hymnsFolderSection.refresh() }
+                        function onObsSourcesLoaded(text, media) { hymnsFolderSection.mediaNames = media }
                     }
 
                     Label {
@@ -1441,6 +1449,47 @@ ApplicationWindow {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: if (root.ctrl) root.ctrl.selectHymnsDirectory()
+                            }
+                        }
+                    }
+
+                    // Which OBS media source plays each hymn slot; folded away so Settings stays short
+                    Text {
+                        text: (hymnsFolderSection.sourcesOpen ? "▾  " : "▸  ") + root.tr("hymn_sources_label")
+                        color: "#a1a1aa"
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                hymnsFolderSection.sourcesOpen = !hymnsFolderSection.sourcesOpen
+                                if (hymnsFolderSection.sourcesOpen && root.ctrl) root.ctrl.refreshObsSources()
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: (hymnsFolderSection.sourcesOpen && root.ctrl) ? root.ctrl.hymnOutputs : []
+
+                        delegate: RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            Text {
+                                Layout.preferredWidth: 150
+                                text: root.tr(modelData.label)
+                                color: "#a1a1aa"
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+
+                            SourcePicker {
+                                Layout.fillWidth: true
+                                outputKey: modelData.key
+                                names: hymnsFolderSection.mediaNames
                             }
                         }
                     }
@@ -1586,7 +1635,7 @@ ApplicationWindow {
                     readonly property bool useObs: mode !== "files"
 
                     function refresh() {
-                        if (useObs && root.ctrl) root.ctrl.refreshObsTextSources()
+                        if (useObs && root.ctrl) root.ctrl.refreshObsSources()
                     }
 
                     Connections {
@@ -1596,7 +1645,7 @@ ApplicationWindow {
 
                     Connections {
                         target: root.ctrl
-                        function onObsTextSourcesLoaded(names) { textSection.obsNames = names }
+                        function onObsSourcesLoaded(text, media) { textSection.obsNames = text }
                     }
 
                     Label {

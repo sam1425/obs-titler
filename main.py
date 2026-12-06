@@ -45,8 +45,14 @@ OBS_HOST = os.environ.get("OBS_WS_HOST", "127.0.0.1")
 OBS_PORT = int(os.environ.get("OBS_WS_PORT", "4455"))
 OBS_PASSWORD = os.environ.get("OBS_WS_PASSWORD", "")
 
-# OBS media source that plays each of the five hymn slots, in order.
-HYMN_SOURCES = ("Media", "Media 2", "Media 3", "Media 4", "Media 5")
+# Default OBS media source for each of the five hymn slots; Settings can remap them.
+HYMN_SOURCES = {
+    "hymn_1": "Media",
+    "hymn_2": "Media 2",
+    "hymn_3": "Media 3",
+    "hymn_4": "Media 4",
+    "hymn_5": "Media 5",
+}
 
 DEFAULT_HYMN_DIR = Path(
     os.environ.get("OBS_HYMNS_DIR", str(Path.home() / "Videos" / "hymns"))
@@ -81,8 +87,8 @@ class AppController(QObject):
     obsConfigChanged = Signal()
     obsTestFinished = Signal(bool, str)
     textModeChanged = Signal()
-    textSourcesChanged = Signal()
-    obsTextSourcesLoaded = Signal("QVariantList")
+    sourcesChanged = Signal()
+    obsSourcesLoaded = Signal("QVariantList", "QVariantList")  # text sources, media sources
     sermonTitleSpellcheckFinished = Signal(int, str, str, "QVariantList")
 
     def __init__(self):
@@ -112,6 +118,7 @@ class AppController(QObject):
         mode = self._settings.value("text_mode", "files")
         self._text_mode = mode if mode in TEXT_MODES else "files"
         self._text_sources = self._load_text_sources()
+        self._hymn_sources = self._load_hymn_sources()
 
         # Hymn selection (1–191), persisted between services.
         saved_hymn_dir = self._settings.value("hymns_dir", "")
@@ -333,39 +340,65 @@ class AppController(QObject):
     def textOutputs(self):
         return [{"key": k, "section": s, "field": f} for k, s, f in TEXT_OUTPUTS]
 
-    @Property("QVariantMap", notify=textSourcesChanged)
-    def textSources(self):
-        return dict(self._text_sources)
+    def _load_hymn_sources(self):
+        raw = self._settings.value("hymn_sources", "{}")
+        try:
+            saved = raw if isinstance(raw, dict) else json.loads(raw)
+        except (TypeError, ValueError):
+            saved = {}
+        if not isinstance(saved, dict):
+            saved = {}
+        # An empty name is kept: it means "don't send this slot to OBS"
+        return {
+            key: saved[key] if isinstance(saved.get(key), str) else default
+            for key, default in HYMN_SOURCES.items()
+        }
+
+    @Property("QVariantMap", notify=sourcesChanged)
+    def sources(self):
+        """The OBS source chosen for every text output and hymn slot, by key."""
+        return {**self._text_sources, **self._hymn_sources}
+
+    @Property("QVariantList", constant=True)
+    def hymnOutputs(self):
+        return [{"key": key, "label": f"hymn_slot_{i}"} for i, key in enumerate(HYMN_SOURCES, 1)]
 
     @Slot(str, str)
-    def setTextSource(self, key, name):
-        if name:
-            self._text_sources[key] = name
+    def setSource(self, key, name):
+        if key in HYMN_SOURCES:
+            self._hymn_sources[key] = name
+            self._settings.setValue("hymn_sources", json.dumps(self._hymn_sources, ensure_ascii=False))
         else:
-            self._text_sources.pop(key, None)
-        self._settings.setValue("text_sources", json.dumps(self._text_sources, ensure_ascii=False))
-        self.textSourcesChanged.emit()
+            if name:
+                self._text_sources[key] = name
+            else:
+                self._text_sources.pop(key, None)
+            self._settings.setValue("text_sources", json.dumps(self._text_sources, ensure_ascii=False))
+        self.sourcesChanged.emit()
 
     @Slot()
-    def refreshObsTextSources(self):
-        """Ask OBS for its text sources in the background."""
-        threading.Thread(target=self._run_text_source_refresh, daemon=True).start()
+    def refreshObsSources(self):
+        """Ask OBS for its text and media sources in the background."""
+        threading.Thread(target=self._run_source_refresh, daemon=True).start()
 
-    def _run_text_source_refresh(self):
-        names = []
+    def _run_source_refresh(self):
+        text, media = [], []
         try:
             client = self._connect_obs()
             try:
-                # Text kinds: text_gdiplus_v2 (Windows), text_ft2_source_v2 (Linux/macOS)
-                names = sorted(
-                    item["inputName"] for item in client.get_input_list().inputs
-                    if item["inputKind"].startswith("text_")
-                )
+                for item in client.get_input_list().inputs:
+                    kind = item["inputKind"]
+                    # Text kinds: text_gdiplus_v2 (Windows), text_ft2_source_v2 (Linux/macOS)
+                    if kind.startswith("text_"):
+                        text.append(item["inputName"])
+                    # Hymns are set through "local_file", which only Media Source has
+                    elif kind == "ffmpeg_source":
+                        media.append(item["inputName"])
             finally:
                 client.disconnect()
         except Exception as err:
-            print(f"Could not list OBS text sources: {err}")
-        self.obsTextSourcesLoaded.emit(names)
+            print(f"Could not list OBS sources: {err}")
+        self.obsSourcesLoaded.emit(sorted(text), sorted(media))
 
     # --- Hymn Properties ---
     @Property(int, notify=hymnsChanged)
@@ -514,13 +547,15 @@ class AppController(QObject):
 
         index = self._hymn_index()
         updates = []  # (OBS source, video path) for every filled slot
-        for source, number in zip(HYMN_SOURCES, numbers):
+        for key, number in zip(HYMN_SOURCES, numbers):
             if number == 0:
                 continue
             name = index.get(number)
             if name is None:
                 return self._tr("hymn_not_found").replace("{n}", str(number))
-            updates.append((source, str(self._hymn_dir / name)))
+            source = self._hymn_sources[key]
+            if source:  # a slot with no OBS source is skipped
+                updates.append((source, str(self._hymn_dir / name)))
 
         self._hymns = numbers
         self._settings.setValue("hymns", json.dumps(numbers))
