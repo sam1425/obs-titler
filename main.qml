@@ -702,6 +702,7 @@ ApplicationWindow {
                         id: srmTitleInput
                         labelText: root.tr("sermonette_title_label")
                         placeholderText: root.tr("sermonette_title_placeholder")
+                        spellcheckEnabled: true
                         onAccepted: srmSpeakerInput.inputItem.forceActiveFocus()
                     }
 
