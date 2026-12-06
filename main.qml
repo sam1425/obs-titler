@@ -23,7 +23,7 @@ ApplicationWindow {
     title: tr("title")
     color: "#09090b"
 
-    property string activeTab: "sermonette" // "hymns", "special_music", "announcements", "sermonette", "sermon"
+    property string activeTab: "sermonette" // "hymns", "sermonette", "announcements", "special_music", "sermon"
     property bool showSettings: false
 
     Component.onCompleted: focusActiveTabInput()
@@ -43,7 +43,7 @@ ApplicationWindow {
         else mainTitleInput.inputItem.forceActiveFocus();
     }
 
-    readonly property var tabOrder: ["hymns", "special_music", "announcements", "sermonette", "sermon"]
+    readonly property var tabOrder: ["hymns", "sermonette", "announcements", "special_music", "sermon"]
 
     function navigateTab(direction) {
         var idx = tabOrder.indexOf(activeTab);
@@ -581,9 +581,9 @@ ApplicationWindow {
                     Repeater {
                         model: [
                             { id: "hymns",         labelKey: "tab_hymns" },
-                            { id: "special_music", labelKey: "tab_special_music" },
-                            { id: "announcements", labelKey: "tab_announcements" },
                             { id: "sermonette",    labelKey: "tab_sermonette" },
+                            { id: "announcements", labelKey: "tab_announcements" },
+                            { id: "special_music", labelKey: "tab_special_music" },
                             { id: "sermon",        labelKey: "tab_sermon" }
                         ]
 
