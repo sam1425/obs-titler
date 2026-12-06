@@ -103,10 +103,16 @@ class AppController(QObject):
         self._search_source = None
         self._title_spellcheckers = {}
         self._spellcheck_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="spellcheck")
-        self._spellcheck_future = None
-        self._spellcheck_future_lock = threading.Lock()
         self._hymn_index()  # warm the cache so the first keystroke is instant
         self._search_engine()
+        self._warm_spellchecker()
+
+    def _warm_spellchecker(self):
+        """Load the dictionary in the background so the first check is fast."""
+        language = self._language
+        self._spellcheck_executor.submit(
+            self._get_title_spellchecker, language, self._load_title_spellcheck_words(language)
+        )
 
     def _load_title_spellcheck_words(self, language):
         settings_key = f"title_spellcheck_words/{language}"
@@ -125,6 +131,8 @@ class AppController(QObject):
             self._title_spellcheckers[language] = TitleSpellchecker(
                 language,
                 custom_words,
+                # A "dictionaries" folder next to the .exe overrides the bundled one.
+                (get_app_dir() / "dictionaries", get_bundle_dir() / "dictionaries"),
             )
         return self._title_spellcheckers[language]
 
@@ -145,13 +153,9 @@ class AppController(QObject):
     def checkSermonTitle(self, title, request_id):
         language = self._language if self._language in ("es", "en") else "es"
         custom_words = self._load_title_spellcheck_words(language)
-        with self._spellcheck_future_lock:
-            if self._spellcheck_future and not self._spellcheck_future.done():
-                self._spellcheck_future.cancel()
-            future = self._spellcheck_executor.submit(
-                self._check_title_in_background, title, language, custom_words
-            )
-            self._spellcheck_future = future
+        future = self._spellcheck_executor.submit(
+            self._check_title_in_background, title, language, custom_words
+        )
         future.add_done_callback(
             lambda completed: self._emit_spellcheck_result(request_id, title, language, completed)
         )
@@ -213,6 +217,7 @@ class AppController(QObject):
             self._settings.setValue("language", lang)
             self.languageChanged.emit(self._language)
             self.stringsChanged.emit()
+            self._warm_spellchecker()
 
     @Property("QVariantMap", notify=stringsChanged)
     def strings(self):

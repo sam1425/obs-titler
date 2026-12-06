@@ -65,6 +65,25 @@ ApplicationWindow {
     Shortcut { sequence: "Right"; onActivated: root.navigateTab(+1) }
     Shortcut { sequence: "Left";  onActivated: root.navigateTab(-1) }
 
+    // Small button used inside the spelling popup
+    component SpellAction: ToolButton {
+        property bool primary: false
+        focusPolicy: Qt.NoFocus          // clicking must not take focus from the text field
+        padding: 6
+        implicitHeight: 28
+        background: Rectangle {
+            radius: 6
+            color: parent.down ? "#3f3f46" : (parent.hovered ? "#2e2e33" : "transparent")
+        }
+        contentItem: Text {
+            text: parent.text
+            font.pixelSize: 13
+            font.weight: parent.primary ? Font.DemiBold : Font.Normal
+            color: parent.primary ? "#fafafa" : "#a1a1aa"
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+
     // DRY Reusable Form Input Field Component
     component FormInput: ColumnLayout {
         id: comp
@@ -78,23 +97,66 @@ ApplicationWindow {
         property var ignoredSpellings: []
         property int activeSpellcheckRequestId: 0
         readonly property real spellingScrollOffset: cursorMetrics.advanceWidth - inp.cursorRectangle.x
+        signal accepted()
+
+        property string lastText: ""
+        // True while the user is typing; false once they move the cursor or leave the field.
+        property bool editing: false
+        property string cursorText: ""
+        property bool popupDismissed: false
+
+        // Like Docs/Word: never flag the word you are still typing.
+        function isHidden(issue, editing, cursor, ignored) {
+            if (ignored.indexOf(issue.word.toLocaleLowerCase()) >= 0) return true
+            return editing && cursor >= issue.start && cursor <= issue.start + issue.length
+        }
+
+        // The flagged word under the cursor; the popup shows only for this one.
         readonly property var spellingIssue: {
+            if (!spellcheckEnabled || editing || popupDismissed || !inp.activeFocus
+                    || inp.selectedText.length > 0) return null
+            var c = inp.cursorPosition
             for (var i = 0; i < spellingIssues.length; i++) {
                 var issue = spellingIssues[i]
-                if (ignoredSpellings.indexOf(issue.word.toLocaleLowerCase()) < 0)
+                if (ignoredSpellings.indexOf(issue.word.toLocaleLowerCase()) < 0
+                        && c >= issue.start && c <= issue.start + issue.length)
                     return issue
             }
             return null
         }
-        signal accepted()
 
         onSpellcheckLanguageChanged: {
             ignoredSpellings = []
+            spellingIssues = []
             if (spellcheckEnabled) refreshSpelling()
         }
 
+        // Keep underlines for words the edit didn't touch, shifting them if needed.
+        // Returns the same array when nothing changed, so underlines aren't rebuilt.
+        function keepIssues(issues, before, after) {
+            var p = 0, s = 0, max = Math.min(before.length, after.length)
+            while (p < max && before[p] === after[p]) p++
+            while (s < max - p && before[before.length - 1 - s] === after[after.length - 1 - s]) s++
+            var oldEnd = before.length - s, delta = after.length - before.length
+            var letter = /[A-Za-zÀ-ÿ'’]/
+            var out = [], same = true
+            issues.forEach(function (i) {
+                var start = i.start
+                if (start + i.length > p) {
+                    if (start < oldEnd) { same = false; return }
+                    start += delta
+                }
+                var end = start + i.length
+                if (after.slice(start, end) !== i.word
+                        || letter.test(after.charAt(start - 1))
+                        || letter.test(after.charAt(end))) { same = false; return }
+                if (start !== i.start) same = false
+                out.push(Object.assign({}, i, { start: start }))
+            })
+            return same ? issues : out
+        }
+
         function refreshSpelling() {
-            spellingIssues = []
             if (!spellcheckEnabled || !root.ctrl) return
             root.spellcheckRequestCounter += 1
             activeSpellcheckRequestId = root.spellcheckRequestCounter
@@ -104,13 +166,9 @@ ApplicationWindow {
         function replaceSpelling() {
             if (!spellingIssue) return
             var issue = spellingIssue
-            var oldCursor = inp.cursorPosition
             inp.text = inp.text.slice(0, issue.start) + issue.suggestion
                     + inp.text.slice(issue.start + issue.length)
-            inp.cursorPosition = oldCursor >= issue.start + issue.length
-                    ? oldCursor + issue.suggestion.length - issue.length
-                    : (oldCursor > issue.start ? issue.start + issue.suggestion.length : oldCursor)
-            ignoredSpellings = []
+            inp.cursorPosition = issue.start + issue.suggestion.length
             spellcheckTimer.stop()
             refreshSpelling()
             inp.forceActiveFocus()
@@ -123,7 +181,9 @@ ApplicationWindow {
 
         function rememberSpelling() {
             if (!spellingIssue || !root.ctrl) return
-            root.ctrl.rememberTitleWord(spellingIssue.word)
+            var word = spellingIssue.word
+            ignoredSpellings = ignoredSpellings.concat([word.toLocaleLowerCase()])
+            root.ctrl.rememberTitleWord(word)
             refreshSpelling()
         }
 
@@ -139,12 +199,14 @@ ApplicationWindow {
         }
 
         Rectangle {
+            id: fieldBox
             Layout.fillWidth: true
             height: 38
             radius: 8
             color: "#18181b"
             border.width: 1
             border.color: inp.activeFocus ? "#52525b" : "#27272a"
+            clip: true
 
             Behavior on border.color { ColorAnimation { duration: 100 } }
 
@@ -160,11 +222,25 @@ ApplicationWindow {
                 selectByMouse: true
                 activeFocusOnTab: true
                 onAccepted: comp.accepted()
+                onTextEdited: comp.editing = true
                 onTextChanged: {
                     if (comp.spellcheckEnabled) {
-                        comp.spellingIssues = []
+                        var kept = comp.keepIssues(comp.spellingIssues, comp.lastText, text)
+                        if (kept !== comp.spellingIssues) comp.spellingIssues = kept
                         spellcheckTimer.restart()
                     }
+                    comp.lastText = text
+                }
+                // Cursor moved without the text changing → user clicked or used arrows
+                onCursorPositionChanged: {
+                    if (text === comp.cursorText) comp.editing = false
+                    comp.cursorText = text
+                    comp.popupDismissed = false
+                }
+                onActiveFocusChanged: if (!activeFocus) comp.editing = false
+                Keys.onEscapePressed: (event) => {
+                    if (comp.spellingIssue) comp.popupDismissed = true
+                    else event.accepted = false
                 }
 
                 Text {
@@ -183,39 +259,89 @@ ApplicationWindow {
                 text: inp.text.slice(0, inp.cursorPosition)
             }
 
+            TextMetrics {
+                id: activePrefix
+                font: inp.font
+                text: comp.spellingIssue ? inp.text.slice(0, comp.spellingIssue.start) : ""
+            }
+
+            // Red wavy underline, like Docs / Word / Chrome
             Repeater {
                 model: comp.spellingIssues
 
-                delegate: Rectangle {
-                    id: spellingUnderline
+                delegate: Canvas {
+                    id: squiggle
                     property var issue: modelData
-                    property string normalizedWord: issue.word.toLocaleLowerCase()
-                    property real revealProgress: 0
                     x: 12 + prefixMetrics.advanceWidth - comp.spellingScrollOffset
-                    y: inp.cursorRectangle.y + inp.cursorRectangle.height - height
-                    width: wordMetrics.advanceWidth * revealProgress
-                    height: 2
-                    radius: 1
-                    color: "#d8a657"
-                    visible: comp.spellcheckEnabled
-                             && comp.ignoredSpellings.indexOf(normalizedWord) < 0
+                    y: inp.cursorRectangle.y + inp.cursorRectangle.height - 2
+                    width: Math.ceil(wordMetrics.advanceWidth)
+                    height: 4
                     z: 2
-
-                    Component.onCompleted: revealProgress = 1
-                    Behavior on revealProgress {
-                        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    visible: comp.spellcheckEnabled
+                             && !comp.isHidden(issue, comp.editing, inp.cursorPosition, comp.ignoredSpellings)
+                    antialiasing: true
+                    onWidthChanged: requestPaint()
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.strokeStyle = "#ef4444"
+                        ctx.lineWidth = 1.2
+                        ctx.beginPath()
+                        var step = 2
+                        ctx.moveTo(0, height - 1)
+                        for (var px = step, up = true; px <= width; px += step, up = !up)
+                            ctx.lineTo(px, up ? 1 : height - 1)
+                        ctx.stroke()
                     }
 
                     TextMetrics {
                         id: prefixMetrics
                         font: inp.font
-                        text: inp.text.slice(0, spellingUnderline.issue.start)
+                        text: inp.text.slice(0, squiggle.issue.start)
                     }
 
                     TextMetrics {
                         id: wordMetrics
                         font: inp.font
-                        text: spellingUnderline.issue.word
+                        text: squiggle.issue.word
+                    }
+                }
+            }
+
+            // Suggestion card under the word, shown when the cursor is placed inside it
+            Popup {
+                id: spellPopup
+                y: fieldBox.height + 4
+                x: Math.max(0, Math.min(fieldBox.width - width,
+                        12 + activePrefix.advanceWidth - comp.spellingScrollOffset - 6))
+                padding: 4
+                focus: false
+                closePolicy: Popup.NoAutoClose
+                visible: comp.spellingIssue !== null
+
+                background: Rectangle {
+                    radius: 8
+                    color: "#1f1f23"
+                    border.color: "#3f3f46"
+                    border.width: 1
+                }
+
+                contentItem: Row {
+                    spacing: 2
+
+                    SpellAction {
+                        primary: true
+                        text: comp.spellingIssue ? comp.spellingIssue.suggestion : ""
+                        onClicked: comp.replaceSpelling()
+                    }
+                    Rectangle { width: 1; height: 18; color: "#3f3f46"; anchors.verticalCenter: parent.verticalCenter }
+                    SpellAction {
+                        text: root.tr("spell_ignore")
+                        onClicked: comp.ignoreSpelling()
+                    }
+                    SpellAction {
+                        text: root.tr("spell_remember")
+                        onClicked: comp.rememberSpelling()
                     }
                 }
             }
@@ -223,7 +349,7 @@ ApplicationWindow {
 
         Timer {
             id: spellcheckTimer
-            interval: 300
+            interval: 150
             repeat: false
             onTriggered: comp.refreshSpelling()
         }
@@ -234,91 +360,8 @@ ApplicationWindow {
                 if (requestId === comp.activeSpellcheckRequestId
                         && title === inp.text
                         && language === comp.spellcheckLanguage) {
-                    comp.spellingIssues = issues
-                }
-            }
-        }
-
-        Item {
-            id: spellcheckSuggestionSlot
-            Layout.fillWidth: true
-            Layout.minimumHeight: comp.spellcheckEnabled ? 20 : 0
-            Layout.preferredHeight: comp.spellcheckEnabled ? 20 : 0
-            Layout.maximumHeight: comp.spellcheckEnabled ? 20 : 0
-            visible: comp.spellcheckEnabled
-
-            RowLayout {
-                anchors.fill: parent
-                spacing: 5
-                visible: comp.spellingIssue !== null
-                enabled: visible
-
-                Label {
-                    Layout.fillWidth: true
-                    text: root.ctrl && root.ctrl.language === "en"
-                            ? "Did you mean “" + (comp.spellingIssue ? comp.spellingIssue.suggestion : "") + "”?"
-                            : "¿Quisiste decir «" + (comp.spellingIssue ? comp.spellingIssue.suggestion : "") + "»?"
-                    font.pixelSize: 11
-                    color: "#d8a657"
-                    elide: Text.ElideRight
-                }
-
-                ToolButton {
-                    text: root.ctrl && root.ctrl.language === "en" ? "Use" : "Usar"
-                    padding: 3
-                    implicitHeight: 20
-                    background: Rectangle {
-                        radius: 5
-                        color: parent.down ? "#b8863b" : (parent.hovered ? "#e4b86f" : "#d8a657")
-                    }
-                    contentItem: Text {
-                        text: parent.text
-                        font: parent.font
-                        color: "#282828"
-                        verticalAlignment: Text.AlignVCenter
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                    onClicked: comp.replaceSpelling()
-                }
-
-                ToolButton {
-                    text: root.ctrl && root.ctrl.language === "en" ? "Ignore" : "Ignorar"
-                    padding: 3
-                    implicitHeight: 20
-                    background: Rectangle {
-                        radius: 5
-                        color: parent.down ? "#3a3a3a" : (parent.hovered ? "#353535" : "#252525")
-                        border.color: "#585858"
-                        border.width: 1
-                    }
-                    contentItem: Text {
-                        text: parent.text
-                        font: parent.font
-                        color: "#d0cfca"
-                        verticalAlignment: Text.AlignVCenter
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                    onClicked: comp.ignoreSpelling()
-                }
-
-                ToolButton {
-                    text: root.ctrl && root.ctrl.language === "en" ? "Remember" : "Recordar"
-                    padding: 3
-                    implicitHeight: 20
-                    background: Rectangle {
-                        radius: 5
-                        color: parent.down ? "#30382b" : (parent.hovered ? "#343d2e" : "#252c21")
-                        border.color: "#65785a"
-                        border.width: 1
-                    }
-                    contentItem: Text {
-                        text: parent.text
-                        font: parent.font
-                        color: "#a9b665"
-                        verticalAlignment: Text.AlignVCenter
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                    onClicked: comp.rememberSpelling()
+                    if (JSON.stringify(issues) !== JSON.stringify(comp.spellingIssues))
+                        comp.spellingIssues = issues
                 }
             }
         }
