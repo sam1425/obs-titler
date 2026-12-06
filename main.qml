@@ -69,6 +69,7 @@ ApplicationWindow {
         property bool spellcheckEnabled: false
         property var spellingIssues: []
         property var ignoredSpellings: []
+        readonly property real spellingScrollOffset: cursorMetrics.advanceWidth - inp.cursorRectangle.x
         readonly property var spellingIssue: {
             for (var i = 0; i < spellingIssues.length; i++) {
                 var issue = spellingIssues[i]
@@ -82,7 +83,6 @@ ApplicationWindow {
         function refreshSpelling() {
             spellingIssues = spellcheckEnabled && root.ctrl
                     ? root.ctrl.checkSermonTitle(inp.text) : []
-            underline.requestPaint()
         }
 
         function replaceSpelling() {
@@ -102,7 +102,6 @@ ApplicationWindow {
         function ignoreSpelling() {
             if (!spellingIssue) return
             ignoredSpellings = ignoredSpellings.concat([spellingIssue.word.toLocaleLowerCase()])
-            underline.requestPaint()
         }
 
         function rememberSpelling() {
@@ -145,7 +144,6 @@ ApplicationWindow {
                 activeFocusOnTab: true
                 onAccepted: comp.accepted()
                 onTextEdited: if (comp.spellcheckEnabled) spellcheckTimer.restart()
-                onCursorPositionChanged: underline.requestPaint()
 
                 Text {
                     id: ph
@@ -157,40 +155,39 @@ ApplicationWindow {
                 }
             }
 
-            Canvas {
-                id: underline
-                x: 12
-                y: 0
-                width: parent.width - 24
-                height: parent.height
-                z: 2
-                visible: comp.spellcheckEnabled && spellingIssues.length > 0
+            TextMetrics {
+                id: cursorMetrics
+                font: inp.font
+                text: inp.text.slice(0, inp.cursorPosition)
+            }
 
-                TextMetrics {
-                    id: spellingMetrics
-                    font: inp.font
-                }
+            Repeater {
+                model: comp.spellingIssues
 
-                onPaint: {
-                    var ctx = getContext("2d")
-                    ctx.clearRect(0, 0, width, height)
-                    ctx.strokeStyle = "#d8a657"
-                    ctx.lineWidth = 1.4
-                    var baseline = inp.baselineOffset + 2
-                    for (var i = 0; i < comp.spellingIssues.length; i++) {
-                        var issue = comp.spellingIssues[i]
-                        if (comp.ignoredSpellings.indexOf(issue.word.toLocaleLowerCase()) >= 0)
-                            continue
-                        spellingMetrics.text = inp.text.slice(0, issue.start)
-                        var startX = spellingMetrics.advanceWidth - inp.contentX
-                        spellingMetrics.text = issue.word
-                        var endX = startX + spellingMetrics.advanceWidth
-                        ctx.beginPath()
-                        ctx.moveTo(startX, baseline)
-                        for (var x = startX; x < endX; x += 4)
-                            ctx.lineTo(Math.min(x + 2, endX), baseline - 1.5)
-                        ctx.lineTo(endX, baseline)
-                        ctx.stroke()
+                delegate: Rectangle {
+                    id: spellingUnderline
+                    property var issue: modelData
+                    property string normalizedWord: issue.word.toLocaleLowerCase()
+                    x: 12 + prefixMetrics.advanceWidth - comp.spellingScrollOffset
+                    y: inp.cursorRectangle.y + inp.cursorRectangle.height - height
+                    width: wordMetrics.advanceWidth
+                    height: 2
+                    radius: 1
+                    color: "#d8a657"
+                    visible: comp.spellcheckEnabled
+                             && comp.ignoredSpellings.indexOf(normalizedWord) < 0
+                    z: 2
+
+                    TextMetrics {
+                        id: prefixMetrics
+                        font: inp.font
+                        text: inp.text.slice(0, spellingUnderline.issue.start)
+                    }
+
+                    TextMetrics {
+                        id: wordMetrics
+                        font: inp.font
+                        text: spellingUnderline.issue.word
                     }
                 }
             }
