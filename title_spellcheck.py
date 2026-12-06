@@ -9,6 +9,7 @@ is available.
 """
 
 import re
+import unicodedata
 from itertools import islice
 from pathlib import Path
 
@@ -19,6 +20,35 @@ DICTIONARY_NAMES = {
     "es": ("es_CO", "es_ES", "es"),
     "en": ("en_US", "en_GB", "en"),
 }
+
+
+def _plain(word):
+    """Lowercase without accents: 'Canción' -> 'cancion'."""
+    decomposed = unicodedata.normalize("NFD", word.casefold())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def _distance(a, b):
+    """Typing distance: insert, delete, replace or swap two neighbours = 1 each."""
+    rows = [list(range(len(b) + 1))]
+    for i in range(1, len(a) + 1):
+        row = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = a[i - 1] != b[j - 1]
+            row[j] = min(rows[-1][j] + 1, row[j - 1] + 1, rows[-1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                row[j] = min(row[j], rows[-2][j - 2] + 1)
+        rows.append(row)
+    return rows[-1][-1]
+
+
+def _load_frequencies(language):
+    """Word counts from pyspellchecker, used only to rank suggestions."""
+    try:
+        from spellchecker import SpellChecker
+        return SpellChecker(language=language, distance=1).word_frequency
+    except Exception:
+        return None
 
 
 def _load_hunspell(language, folders):
@@ -48,6 +78,7 @@ class TitleSpellchecker:
         self._custom = {w.strip().casefold() for w in custom_words if w.strip()}
         self._hunspell = _load_hunspell(language, dictionary_folders)
         self._spell = None
+        self._frequencies = _load_frequencies(language) if self._hunspell is not None else None
         if self._hunspell is None:
             from spellchecker import SpellChecker
             print(f"No Hunspell dictionary for '{language}'; using pyspellchecker")
@@ -75,12 +106,31 @@ class TitleSpellchecker:
             # Hunspell handles capitalised and all-caps forms itself.
             if self._hunspell.lookup(word) or self._hunspell.lookup(word.lower()):
                 return None
-            first = next(islice(self._hunspell.suggest(word), 1), None)
-            return first or ""  # "" = misspelled, but no suggestion
+            candidates = list(islice(self._hunspell.suggest(word), 8))
+            return self._best(word, candidates) or ""  # "" = misspelled, no suggestion
         normalized = word.lower()
         if self._spell.word_frequency[normalized]:
             return None
         return self._spell.correction(normalized) or ""
+
+    def _best(self, word, candidates):
+        """Pick the suggestion a person most likely meant.
+
+        1. Same letters, only accents differ (cancion -> canción)
+        2. Fewest typing mistakes away
+        3. Most common word
+        4. Hunspell's own order
+        """
+        plain = _plain(word)
+        candidates = [c for c in candidates if " " not in c and "-" not in c] or candidates
+
+        def rank(item):
+            index, candidate = item
+            other = _plain(candidate)
+            frequency = self._frequencies[candidate.lower()] if self._frequencies else 0
+            return (other != plain, _distance(plain, other), -frequency, index)
+
+        return min(enumerate(candidates), key=rank)[1] if candidates else None
 
     def check(self, text):
         issues = []
