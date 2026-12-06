@@ -1,4 +1,4 @@
-"""Small, offline Spanish/English spell checking for sermon titles."""
+"""Small, offline spell checking for sermon titles in one selected language."""
 
 import re
 
@@ -9,8 +9,8 @@ _WORDS = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*", re.UNICODE)
 
 
 class TitleSpellchecker:
-    def __init__(self, custom_words=()):
-        self._spell = SpellChecker(language=["es", "en"], distance=1)
+    def __init__(self, language="es", custom_words=()):
+        self._spell = SpellChecker(language=language, distance=1)
         self._spell.word_frequency.load_words(custom_words)
 
     @staticmethod

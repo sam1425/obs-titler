@@ -67,6 +67,7 @@ ApplicationWindow {
         property alias text: inp.text
         property alias inputItem: inp
         property bool spellcheckEnabled: false
+        property string spellcheckLanguage: root.ctrl ? root.ctrl.language : "es"
         property var spellingIssues: []
         property var ignoredSpellings: []
         readonly property real spellingScrollOffset: cursorMetrics.advanceWidth - inp.cursorRectangle.x
@@ -79,6 +80,11 @@ ApplicationWindow {
             return null
         }
         signal accepted()
+
+        onSpellcheckLanguageChanged: {
+            ignoredSpellings = []
+            if (spellcheckEnabled) refreshSpelling()
+        }
 
         function refreshSpelling() {
             spellingIssues = spellcheckEnabled && root.ctrl

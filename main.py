@@ -99,33 +99,43 @@ class AppController(QObject):
         self._hymn_index_mtime = None
         self._search = None
         self._search_source = None
-        self._title_spellchecker = None
+        self._title_spellcheckers = {}
         self._hymn_index()  # warm the cache so the first keystroke is instant
         self._search_engine()
 
-    def _get_title_spellchecker(self):
-        if self._title_spellchecker is None:
-            raw_words = self._settings.value("title_spellcheck_words", "[]")
+    def _get_title_spellchecker(self, language=None):
+        language = language or self._language
+        if language not in ("es", "en"):
+            language = "es"
+        if language not in self._title_spellcheckers:
+            settings_key = f"title_spellcheck_words/{language}"
+            raw_words = self._settings.value(settings_key, None)
+            # Preserve words learned before dictionaries were separated by language.
+            if raw_words is None and language == "es":
+                raw_words = self._settings.value("title_spellcheck_words", "[]")
             try:
                 words = raw_words if isinstance(raw_words, list) else json.loads(raw_words)
             except (TypeError, ValueError):
                 words = []
             if not isinstance(words, list):
                 words = []
-            self._title_spellchecker = TitleSpellchecker(
-                word for word in words if isinstance(word, str)
+            self._title_spellcheckers[language] = TitleSpellchecker(
+                language,
+                (word for word in words if isinstance(word, str)),
             )
-        return self._title_spellchecker
+        return self._title_spellcheckers[language]
 
     @Slot(str, result="QVariantList")
     def checkSermonTitle(self, title):
-        return self._get_title_spellchecker().check(title)
+        return self._get_title_spellchecker(self._language).check(title)
 
     @Slot(str, result=str)
     def rememberTitleWord(self, word):
-        cleaned = self._get_title_spellchecker().add_word(word)
+        language = self._language if self._language in ("es", "en") else "es"
+        cleaned = self._get_title_spellchecker(language).add_word(word)
         if cleaned:
-            raw_words = self._settings.value("title_spellcheck_words", "[]")
+            settings_key = f"title_spellcheck_words/{language}"
+            raw_words = self._settings.value(settings_key, "[]")
             try:
                 words = raw_words if isinstance(raw_words, list) else json.loads(raw_words)
             except (TypeError, ValueError):
@@ -135,7 +145,7 @@ class AppController(QObject):
             normalized = {item.casefold() for item in words if isinstance(item, str)}
             if cleaned.casefold() not in normalized:
                 words.append(cleaned)
-                self._settings.setValue("title_spellcheck_words", json.dumps(words, ensure_ascii=False))
+                self._settings.setValue(settings_key, json.dumps(words, ensure_ascii=False))
         return cleaned
 
     def _load_saved_hymns(self):
