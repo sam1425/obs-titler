@@ -12,6 +12,7 @@ class TitleSpellchecker:
     def __init__(self, language="es", custom_words=()):
         self._spell = SpellChecker(language=language, distance=1)
         self._spell.word_frequency.load_words(custom_words)
+        self._cache = {}
 
     @staticmethod
     def _match_case(source, suggestion):
@@ -25,10 +26,13 @@ class TitleSpellchecker:
         issues = []
         for match in _WORDS.finditer(text):
             word = match.group(0)
-            if self._spell.word_frequency[word.lower()]:
-                continue
-
-            suggestion = self._spell.correction(word.lower())
+            normalized = word.lower()
+            if normalized not in self._cache:
+                self._cache[normalized] = (
+                    None if self._spell.word_frequency[normalized]
+                    else self._spell.correction(normalized)
+                )
+            suggestion = self._cache[normalized]
             if not suggestion or suggestion == word.lower():
                 continue
 
@@ -44,5 +48,6 @@ class TitleSpellchecker:
         cleaned = word.strip()
         if cleaned:
             self._spell.word_frequency.add(cleaned)
+            self._cache[cleaned.lower()] = None
             return cleaned
         return ""

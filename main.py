@@ -3,6 +3,7 @@ import os
 import re
 import sys
 import threading
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -67,6 +68,7 @@ class AppController(QObject):
     hymnsChanged = Signal()
     obsConfigChanged = Signal()
     obsTestFinished = Signal(bool, str)
+    sermonTitleSpellcheckFinished = Signal(int, str, str, "QVariantList")
 
     def __init__(self):
         super().__init__()
@@ -100,39 +102,64 @@ class AppController(QObject):
         self._search = None
         self._search_source = None
         self._title_spellcheckers = {}
+        self._spellcheck_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="spellcheck")
+        self._spellcheck_future = None
+        self._spellcheck_future_lock = threading.Lock()
         self._hymn_index()  # warm the cache so the first keystroke is instant
         self._search_engine()
 
-    def _get_title_spellchecker(self, language=None):
-        language = language or self._language
-        if language not in ("es", "en"):
-            language = "es"
+    def _load_title_spellcheck_words(self, language):
+        settings_key = f"title_spellcheck_words/{language}"
+        raw_words = self._settings.value(settings_key, None)
+        # Preserve words learned before dictionaries were separated by language.
+        if raw_words is None and language == "es":
+            raw_words = self._settings.value("title_spellcheck_words", "[]")
+        try:
+            words = raw_words if isinstance(raw_words, list) else json.loads(raw_words)
+        except (TypeError, ValueError):
+            words = []
+        return [word for word in words if isinstance(word, str)] if isinstance(words, list) else []
+
+    def _get_title_spellchecker(self, language, custom_words):
         if language not in self._title_spellcheckers:
-            settings_key = f"title_spellcheck_words/{language}"
-            raw_words = self._settings.value(settings_key, None)
-            # Preserve words learned before dictionaries were separated by language.
-            if raw_words is None and language == "es":
-                raw_words = self._settings.value("title_spellcheck_words", "[]")
-            try:
-                words = raw_words if isinstance(raw_words, list) else json.loads(raw_words)
-            except (TypeError, ValueError):
-                words = []
-            if not isinstance(words, list):
-                words = []
             self._title_spellcheckers[language] = TitleSpellchecker(
                 language,
-                (word for word in words if isinstance(word, str)),
+                custom_words,
             )
         return self._title_spellcheckers[language]
 
-    @Slot(str, result="QVariantList")
-    def checkSermonTitle(self, title):
-        return self._get_title_spellchecker(self._language).check(title)
+    def _check_title_in_background(self, title, language, custom_words):
+        return self._get_title_spellchecker(language, custom_words).check(title)
+
+    def _emit_spellcheck_result(self, request_id, title, language, future):
+        try:
+            issues = future.result()
+        except CancelledError:
+            return
+        except Exception as err:
+            print(f"Sermon title spellcheck failed: {err}")
+            issues = []
+        self.sermonTitleSpellcheckFinished.emit(request_id, title, language, issues)
+
+    @Slot(str, int)
+    def checkSermonTitle(self, title, request_id):
+        language = self._language if self._language in ("es", "en") else "es"
+        custom_words = self._load_title_spellcheck_words(language)
+        with self._spellcheck_future_lock:
+            if self._spellcheck_future and not self._spellcheck_future.done():
+                self._spellcheck_future.cancel()
+            future = self._spellcheck_executor.submit(
+                self._check_title_in_background, title, language, custom_words
+            )
+            self._spellcheck_future = future
+        future.add_done_callback(
+            lambda completed: self._emit_spellcheck_result(request_id, title, language, completed)
+        )
 
     @Slot(str, result=str)
     def rememberTitleWord(self, word):
         language = self._language if self._language in ("es", "en") else "es"
-        cleaned = self._get_title_spellchecker(language).add_word(word)
+        cleaned = word.strip()
         if cleaned:
             settings_key = f"title_spellcheck_words/{language}"
             raw_words = self._settings.value(settings_key, "[]")
@@ -146,6 +173,15 @@ class AppController(QObject):
             if cleaned.casefold() not in normalized:
                 words.append(cleaned)
                 self._settings.setValue(settings_key, json.dumps(words, ensure_ascii=False))
+            def remember_in_worker(future):
+                try:
+                    future.result().add_word(cleaned)
+                except Exception as err:
+                    print(f"Could not remember sermon title word: {err}")
+
+            self._spellcheck_executor.submit(
+                self._get_title_spellchecker, language, words
+            ).add_done_callback(remember_in_worker)
         return cleaned
 
     def _load_saved_hymns(self):

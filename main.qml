@@ -30,6 +30,7 @@ ApplicationWindow {
     readonly property int tabSermon: 4
     property int activeTab: tabSermonette
     property bool showSettings: false
+    property int spellcheckRequestCounter: 0
 
     Component.onCompleted: focusActiveTabInput()
 
@@ -75,6 +76,7 @@ ApplicationWindow {
         property string spellcheckLanguage: root.ctrl ? root.ctrl.language : "es"
         property var spellingIssues: []
         property var ignoredSpellings: []
+        property int activeSpellcheckRequestId: 0
         readonly property real spellingScrollOffset: cursorMetrics.advanceWidth - inp.cursorRectangle.x
         readonly property var spellingIssue: {
             for (var i = 0; i < spellingIssues.length; i++) {
@@ -92,8 +94,11 @@ ApplicationWindow {
         }
 
         function refreshSpelling() {
-            spellingIssues = spellcheckEnabled && root.ctrl
-                    ? root.ctrl.checkSermonTitle(inp.text) : []
+            spellingIssues = []
+            if (!spellcheckEnabled || !root.ctrl) return
+            root.spellcheckRequestCounter += 1
+            activeSpellcheckRequestId = root.spellcheckRequestCounter
+            root.ctrl.checkSermonTitle(inp.text, activeSpellcheckRequestId)
         }
 
         function replaceSpelling() {
@@ -106,6 +111,7 @@ ApplicationWindow {
                     ? oldCursor + issue.suggestion.length - issue.length
                     : (oldCursor > issue.start ? issue.start + issue.suggestion.length : oldCursor)
             ignoredSpellings = []
+            spellcheckTimer.stop()
             refreshSpelling()
             inp.forceActiveFocus()
         }
@@ -154,7 +160,12 @@ ApplicationWindow {
                 selectByMouse: true
                 activeFocusOnTab: true
                 onAccepted: comp.accepted()
-                onTextEdited: if (comp.spellcheckEnabled) spellcheckTimer.restart()
+                onTextChanged: {
+                    if (comp.spellcheckEnabled) {
+                        comp.spellingIssues = []
+                        spellcheckTimer.restart()
+                    }
+                }
 
                 Text {
                     id: ph
@@ -206,9 +217,20 @@ ApplicationWindow {
 
         Timer {
             id: spellcheckTimer
-            interval: 450
+            interval: 300
             repeat: false
             onTriggered: comp.refreshSpelling()
+        }
+
+        Connections {
+            target: root.ctrl
+            function onSermonTitleSpellcheckFinished(requestId, title, language, issues) {
+                if (requestId === comp.activeSpellcheckRequestId
+                        && title === inp.text
+                        && language === comp.spellcheckLanguage) {
+                    comp.spellingIssues = issues
+                }
+            }
         }
 
         RowLayout {
