@@ -3,7 +3,7 @@ import os
 import re
 import sys
 import threading
-from concurrent.futures import CancelledError, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -142,8 +142,6 @@ class AppController(QObject):
     def _emit_spellcheck_result(self, request_id, title, language, future):
         try:
             issues = future.result()
-        except CancelledError:
-            return
         except Exception as err:
             print(f"Sermon title spellcheck failed: {err}")
             issues = []

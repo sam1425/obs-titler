@@ -91,6 +91,8 @@ ApplicationWindow {
         property alias placeholderText: ph.text
         property alias text: inp.text
         property alias inputItem: inp
+        property alias echoMode: inp.echoMode
+        property alias trailingData: trailing.data   // optional item shown at the right edge of the box
         property bool spellcheckEnabled: false
         property string spellcheckLanguage: root.ctrl ? root.ctrl.language : "es"
         property var spellingIssues: []
@@ -221,7 +223,7 @@ ApplicationWindow {
                 id: inp
                 anchors.fill: parent
                 anchors.leftMargin: 12
-                anchors.rightMargin: 12
+                anchors.rightMargin: trailing.width > 0 ? trailing.width + 20 : 12
                 verticalAlignment: TextInput.AlignVCenter
                 font.pixelSize: 14
                 font.family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
@@ -359,6 +361,15 @@ ApplicationWindow {
                         onClicked: comp.rememberSpelling()
                     }
                 }
+            }
+
+            Item {
+                id: trailing
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                width: childrenRect.width
+                height: parent.height
             }
         }
 
@@ -1176,13 +1187,12 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    Label {
-                        text: root.tr("output_folder_label")
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
-                        color: "#a1a1aa"
-                    }
-
+              Label {
+    text: root.tr("output_folder_label")
+    font.pixelSize: 12
+    font.weight: Font.DemiBold   // was Font.Medium
+    color: "#fafafa"             // was "#a1a1aa"
+  }             
                     Rectangle {
                         Layout.fillWidth: true
                         height: 38
@@ -1271,9 +1281,11 @@ ApplicationWindow {
                     property string status: ""
                     property bool statusOk: false
                     property bool testing: false
+                    property bool showPassword: false
 
                     function load() {
                         status = ""
+                        showPassword = false
                         if (!root.ctrl) return
                         obsHostInput.text = root.ctrl.obsHost
                         obsPortInput.text = root.ctrl.obsPort
@@ -1307,60 +1319,89 @@ ApplicationWindow {
                         color: "#fafafa"
                     }
 
-                    FormInput {
-                        id: obsHostInput
-                        labelText: root.tr("obs_host")
-                        placeholderText: "127.0.0.1"
+                    // Host and port share one row
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        FormInput {
+                            id: obsHostInput
+                            labelText: root.tr("obs_host")
+                            placeholderText: "127.0.0.1"
+                        }
+                        FormInput {
+                            id: obsPortInput
+                            Layout.fillWidth: false
+                            Layout.preferredWidth: 90
+                            labelText: root.tr("obs_port")
+                            placeholderText: "4455"
+                        }
                     }
-                    FormInput {
-                        id: obsPortInput
-                        labelText: root.tr("obs_port")
-                        placeholderText: "4455"
-                    }
+
+                    // Password hidden by default, with a Show/Hide toggle inside the box
                     FormInput {
                         id: obsPasswordInput
                         labelText: root.tr("obs_password")
-                        Component.onCompleted: inputItem.echoMode = TextInput.Password
-                    }
+                        echoMode: obsSection.showPassword ? TextInput.Normal : TextInput.Password
+                        trailingData: Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.tr(obsSection.showPassword ? "obs_hide" : "obs_show")
+                            color: "#a1a1aa"
+                            font.pixelSize: 12
 
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 32
-                        radius: 6
-                        color: testMouse.containsPress ? "#27272a" : (testMouse.containsMouse ? "#202024" : "#18181b")
-                        border.color: "#27272a"
-                        border.width: 1
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.tr(obsSection.testing ? "obs_testing" : "obs_test")
-                            color: "#d4d4d8"
-                            font.pixelSize: 11
-                            font.weight: Font.Medium
-                        }
-
-                        MouseArea {
-                            id: testMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            enabled: !obsSection.testing
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (!root.ctrl) return
-                                obsSection.status = ""
-                                obsSection.testing = true
-                                root.ctrl.testObsConnection(obsHostInput.text, obsPortInput.text, obsPasswordInput.text)
+                            MouseArea {
+                                anchors.fill: parent
+                                anchors.margins: -6
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: obsSection.showPassword = !obsSection.showPassword
                             }
                         }
                     }
 
-                    Text {
+                    // Test button with its result beside it
+                    RowLayout {
                         Layout.fillWidth: true
-                        visible: text !== ""
-                        text: obsSection.status
-                        color: obsSection.statusOk ? "#4ade80" : "#ef4444"
-                        font.pixelSize: 11
-                        wrapMode: Text.Wrap
+                        spacing: 10
+
+                        Rectangle {
+                            Layout.preferredWidth: 140
+                            Layout.preferredHeight: 32
+                            radius: 6
+                            color: testMouse.containsPress ? "#27272a" : (testMouse.containsMouse ? "#202024" : "#18181b")
+                            border.color: "#27272a"
+                            border.width: 1
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: root.tr(obsSection.testing ? "obs_testing" : "obs_test")
+                                color: "#d4d4d8"
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+
+                            MouseArea {
+                                id: testMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                enabled: !obsSection.testing
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (!root.ctrl) return
+                                    obsSection.status = ""
+                                    obsSection.testing = true
+                                    root.ctrl.testObsConnection(obsHostInput.text, obsPortInput.text, obsPasswordInput.text)
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: text !== ""
+                            text: obsSection.status
+                            color: obsSection.statusOk ? "#4ade80" : "#ef4444"
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
 
