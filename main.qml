@@ -146,7 +146,6 @@ ApplicationWindow {
                 onAccepted: comp.accepted()
                 onTextEdited: if (comp.spellcheckEnabled) spellcheckTimer.restart()
                 onCursorPositionChanged: underline.requestPaint()
-                onContentXChanged: underline.requestPaint()
 
                 Text {
                     id: ph
