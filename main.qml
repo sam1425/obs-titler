@@ -210,6 +210,13 @@ ApplicationWindow {
 
             Behavior on border.color { ColorAnimation { duration: 100 } }
 
+            // Whole box acts like the text field: I-beam cursor, click to focus
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.IBeamCursor
+                onClicked: inp.forceActiveFocus()
+            }
+
             TextInput {
                 id: inp
                 anchors.fill: parent
