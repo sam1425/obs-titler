@@ -13,6 +13,7 @@ uv run pyinstaller ^
   --exclude-module PySide6.QtWebEngineCore ^
   --exclude-module PySide6.QtPdf ^
   --exclude-module PySide6.QtQuick3D ^
+  --collect-data spellchecker ^
   --add-data "main.qml;." ^
   main.py
 
